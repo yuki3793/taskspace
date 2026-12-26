@@ -312,6 +312,8 @@ function authErrorMessage(error){
  if(/Email not confirmed/i.test(message))return 'กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ';
  if(/User already registered/i.test(message))return 'อีเมลนี้สมัครสมาชิกแล้ว';
  if(/Password should be at least/i.test(message))return 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร';
+ if(/email rate limit exceeded|email rate limit|rate limit.*email/i.test(message))return 'ถึงขีดจำกัดการส่งอีเมลของ Supabase ชั่วคราว กรุณารอสักระยะก่อนลองใหม่ และอย่ากดสมัครซ้ำหลายครั้ง หากยังพบปัญหา ผู้ดูแลระบบต้องตั้งค่า Custom SMTP ใน Supabase เพื่อเพิ่มขีดจำกัดการส่งอีเมล';
+ if(/too many requests/i.test(message))return 'มีการร้องขอถี่เกินไป กรุณารอสักครู่แล้วลองใหม่';
  return message;
 }
 function renderAuth(type){
