@@ -322,3 +322,41 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 :root[data-theme="dark"] .dashboard-panel .progress-track,:root[data-theme="dark"] .task-list-panel .progress-track{background:var(--progress-track)!important}
 :root[data-theme="dark"] .dashboard-panel .progress-track i,:root[data-theme="dark"] .task-list-panel .progress-track i{background:var(--blue)}
 :root[data-theme="dark"] .dashboard-panel .dashboard-stats>div{background:var(--surface-raised)!important;color:var(--black)}
+
+
+/* Mobile navigation: keep the account menu on the top row and scroll favorites below. */
+@media(max-width:650px){
+ .navbar{
+  height:auto;
+  min-height:60px;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px 12px;
+  padding:8px 4%;
+ }
+ .navbar>.brand{order:1;flex:0 0 auto}
+ .navbar>.nav-user{order:2;flex:0 0 auto;margin-left:auto}
+ .navbar>.navlinks{
+  order:3;
+  flex:0 0 100%;
+  width:100%;
+  min-width:0;
+  max-width:100%;
+  gap:6px;
+  overflow-x:auto;
+  overflow-y:hidden;
+  white-space:nowrap;
+  padding:0 0 3px;
+  scrollbar-width:thin;
+  -webkit-overflow-scrolling:touch;
+ }
+ .navbar>.navlinks>a{
+  flex:0 0 auto;
+  white-space:nowrap;
+  min-height:40px;
+  padding:8px 11px;
+ }
+ .navbar>.navlinks::-webkit-scrollbar{height:3px}
+ .navbar>.navlinks::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
+ .navbar .dropdown{z-index:20}
+}
