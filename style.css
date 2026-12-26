@@ -163,3 +163,43 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
  .personal-task-settings{grid-template-columns:1fr;padding:13px;gap:12px}
  .personal-task-settings label:nth-child(3){grid-column:auto}
 }
+
+
+/* Calendar multi-day task bars: keep every day segment visible */
+.calendar-grid{min-width:0}
+.day{min-width:0;overflow:visible}
+.day-events{display:flex;flex-direction:column;gap:3px;min-width:0;width:100%;overflow:visible}
+.event-segment,
+.event-segment:not(.start),
+.event-segment:not(.end){
+  display:block;
+  box-sizing:border-box;
+  appearance:none;
+  -webkit-appearance:none;
+  flex:0 0 19px;
+  min-width:0;
+  width:100%;
+  height:19px;
+  line-height:19px;
+  margin:0;
+  padding:0 5px;
+  border:0;
+  border-radius:0;
+  overflow:hidden;
+  background:var(--event-color,#1766cf);
+  color:#fff;
+  text-align:left;
+  font:600 10px/19px 'IBM Plex Sans Thai',sans-serif;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+  cursor:pointer;
+}
+.event-segment.start{border-radius:5px 0 0 5px}
+.event-segment.end{border-radius:0 5px 5px 0}
+.event-segment.start.end{border-radius:5px}
+.event-segment:hover{filter:brightness(.88);z-index:2}
+@media(max-width:520px){
+ .event-segment,.event-segment:not(.start),.event-segment:not(.end){
+  flex-basis:15px;height:15px;line-height:15px;padding:0 3px;font-size:8px
+ }
+}
