@@ -360,3 +360,44 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
  .navbar>.navlinks::-webkit-scrollbar-thumb{background:var(--line);border-radius:3px}
  .navbar .dropdown{z-index:20}
 }
+
+
+/* Keep notifications beside the account menu; use a compact bell-only control. */
+.nav-notifications{
+ position:relative;
+ flex:0 0 38px;
+ width:38px;
+ height:38px;
+ display:grid;
+ place-items:center;
+ border-radius:10px;
+ color:var(--muted);
+ transition:background .15s,color .15s;
+}
+.nav-notifications svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.nav-notifications:hover,.nav-notifications.active{background:#edf4ff;color:var(--blue)}
+.nav-notifications .notification-count{
+ position:absolute;
+ top:0;
+ right:0;
+ transform:translate(25%,-20%);
+ min-width:17px;
+ height:17px;
+ padding:0 4px;
+ display:grid;
+ place-items:center;
+ border:2px solid #fff;
+ border-radius:20px;
+ background:#1766cf;
+ color:#fff;
+ font-size:9px;
+ line-height:1;
+}
+:root[data-theme="dark"] .nav-notifications{color:#bac4d2}
+:root[data-theme="dark"] .nav-notifications:hover,:root[data-theme="dark"] .nav-notifications.active{background:#243b59;color:#8dbbff}
+:root[data-theme="dark"] .nav-notifications .notification-count{border-color:var(--surface)}
+@media(max-width:650px){
+ .navbar>.nav-notifications{order:2;margin-left:auto}
+ .navbar>.nav-user{order:3;margin-left:0}
+ .navbar>.navlinks{order:4}
+}
