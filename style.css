@@ -139,3 +139,27 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 .personal-task-settings label{display:flex;align-items:center;gap:6px;font-size:11px;color:#414956}
 .personal-task-settings input[type=color]{width:32px;height:26px;padding:2px;border:1px solid #cbd2dc;border-radius:6px;background:#fff}
 .personal-task-settings select,.personal-task-settings input[type=time]{border:1px solid #cbd2dc;border-radius:7px;padding:5px;background:#fff;color:#17191d;font:inherit;font-size:11px}
+
+
+/* Reminder settings: larger controls and clearer hierarchy */
+.project-reminder-settings{padding:22px 24px;background:#f7faff;border-color:#b9cfee}
+.project-reminder-settings .dashboard-heading{align-items:center;gap:18px;margin:0}
+.project-reminder-settings .dashboard-heading h2{font-size:21px;margin:3px 0 4px}
+.project-reminder-settings .dashboard-heading small{display:block;color:#4d5663;font-size:13px;line-height:1.5}
+.project-reminder-settings .dashboard-heading label{display:flex;align-items:center;gap:12px;font-size:14px;font-weight:600;white-space:nowrap}
+.project-reminder-settings input[type=time]{min-width:150px;min-height:48px;padding:8px 12px;border:1px solid #9eacc0;border-radius:10px;background:#fff;color:#17191d;font:inherit;font-size:18px;font-weight:600}
+.personal-task-settings{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px;margin-top:16px;padding:16px;background:#f7f9fc;border:1px solid #d8e0ea;border-radius:12px}
+.personal-task-settings label{display:flex;flex-direction:column;align-items:stretch;gap:7px;font-size:13px;font-weight:600;color:#303b49;min-width:0}
+.personal-task-settings label:nth-child(3){grid-column:1 / -1}
+.personal-task-settings select,.personal-task-settings input[type=time]{width:100%;min-height:44px;padding:8px 11px;border:1px solid #aebaca;border-radius:9px;background:#fff;color:#17191d;font:inherit;font-size:14px}
+.personal-task-settings input[type=color]{width:100%;height:44px;padding:4px;border:1px solid #aebaca;border-radius:9px;background:#fff}
+.personal-task-settings [data-reset-personal-time]{align-self:flex-start;padding:6px 0;font-size:13px;font-weight:600}
+.personal-task-settings select:focus,.personal-task-settings input:focus,.project-reminder-settings input:focus{outline:3px solid #c9defb;outline-offset:1px;border-color:#1766cf}
+@media(max-width:650px){
+ .project-reminder-settings{padding:17px}
+ .project-reminder-settings .dashboard-heading{align-items:stretch;flex-direction:column}
+ .project-reminder-settings .dashboard-heading label{justify-content:space-between}
+ .project-reminder-settings input[type=time]{flex:1;min-width:0}
+ .personal-task-settings{grid-template-columns:1fr;padding:13px;gap:12px}
+ .personal-task-settings label:nth-child(3){grid-column:auto}
+}
