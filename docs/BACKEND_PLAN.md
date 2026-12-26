@@ -14,21 +14,25 @@
 4. Workspace column hardening: restricts project/workspace updates to allowed business fields.
 5. Task workflow schema: adds project due dates and per-user favorites; task start dates, color, reminder days and soft-delete timestamp; normalized task participants and per-user progress with RLS.
 6. Task manager policy hardening: lets task creators, project managers, and designated task managers maintain participant assignments; adds a supporting progress index.
+7. Project deadline permissions: allow authenticated project managers to insert/update `due_date`, with existing RLS policies unchanged.
+8. Project data layer: added local-first Supabase synchronization for projects, favorites, deadlines, and soft deletion. Local numeric IDs remain intact; Supabase UUIDs are stored separately.
 
 ## Current implementation boundary
 - Supabase Auth is connected and the user has confirmed signup/email confirmation works.
-- The browser app still stores projects, tasks, memberships, notifications and preferences in localStorage. Migrations 005–006 only prepare the database; they do not import or overwrite browser data.
+- Project workflow now syncs to Supabase on authenticated startup and on create/favorite/soft-delete actions. Existing browser records are retained as the local-first copy; sync errors leave local data intact.
+- Tasks, memberships, notifications and preferences still use localStorage. Task sync has not started.
 - Existing task UI uses email strings and numeric local IDs. The database uses UUIDs and authenticated user IDs. A deliberate mapping/data-access layer is required before switching reads/writes.
 - Task soft-delete column exists, but UI policy and data-layer behavior still need to be wired and verified.
 - Invitations are not yet a complete trusted workflow. Workspace/project membership changes must remain server-controlled.
 
 ## Next implementation sequence
-1. Build a data-access layer that maps local project/task fields to database columns and maps emails to auth user UUIDs.
-2. Add staged sync for projects and tasks without deleting localStorage records; verify owner data before enabling database as the source of truth.
-3. Wire participants and per-user progress through the normalized tables.
-4. Implement task soft deletion and restore semantics consistently in RLS and UI.
-5. Add invitation/acceptance/revocation Edge Functions with server-side role checks and expiring, hashed tokens.
-6. Test Owner/Admin/Member/non-member access using multiple accounts; verify RLS, soft deletion and data recovery before production.
+1. Verify project sync in a real browser session and confirm create, favorite, deadline and soft-delete behavior against Supabase.
+2. Add conflict handling and recovery for projects edited concurrently on multiple devices.
+3. Build the task data-access layer and map local email identities to authenticated user UUIDs.
+4. Wire participants and per-user progress through the normalized tables.
+5. Implement task soft deletion and restore semantics consistently in RLS and UI.
+6. Add invitation/acceptance/revocation Edge Functions with server-side role checks and expiring, hashed tokens.
+7. Test Owner/Admin/Member/non-member access using multiple accounts; verify RLS, soft deletion and data recovery before production.
 
 ## Security constraints
 - Never expose Supabase secret/service-role keys in browser code.
