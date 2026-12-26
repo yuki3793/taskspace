@@ -1,61 +1,37 @@
-# Taskspace Backend Blueprint
+# Taskspace Backend Plan
 
-## Selected stack
-- Supabase Auth: sign up, sign in, sessions, password recovery.
-- Supabase PostgreSQL: persistent relational data.
-- Supabase Row Level Security (RLS): enforce access on every client request.
-- Supabase Storage: profile pictures and task attachments (later phase).
-- Supabase Edge Functions: trusted invitation email, invitation acceptance/revocation, scheduled reminders (later phase).
-- Existing frontend remains HTML/CSS/JavaScript initially; connect using `@supabase/supabase-js`.
+## Decisions
+- Product: Personal + Team hybrid.
+- Workspace: combined container for personal and team work.
+- Project: belongs to exactly one Workspace.
+- Deletion: soft delete using `deleted_at`.
+- Stack: Supabase Auth, PostgreSQL, RLS, and Edge Functions for privileged workflows.
 
-## MVP scope in this migration
-1. `profiles`
-2. `projects`
-3. `project_members`
-4. `project_invitations`
-5. `project_favorites`
-6. `tasks`
-7. RLS policies and helper functions
+## Applied database work
+1. Initial schema: profiles, projects, project_members, tasks, helper functions, triggers and RLS.
+2. Column-permission hardening: restricts sensitive field updates.
+3. Workspace architecture: adds workspaces/workspace_members, attaches projects to workspaces, creates a Personal Workspace on new signup, extends access helpers and enforces soft-delete behavior for projects.
 
-## Roles
-- Owner: full project control; sole role allowed to delete the project.
-- Admin: update project details, manage tasks, and manage invitations/membership through trusted Edge Functions.
-- Member: view project data and collaborate on tasks.
+The active database has zero users and zero project/task records at the time of the latest inspection, so no application records needed backfilling.
 
-The initial SQL intentionally provides no direct client write policies for `project_members` or `project_invitations`. Membership and invitation transitions must go through server-side Edge Functions after checking the caller's role. This prevents a browser client from granting itself access or escalating privileges.
+## Current blockers
+- Frontend has no Supabase client and still reads/writes application data through localStorage.
+- Login, signup and password recovery screens are UI only.
+- Auth email confirmation, redirect URLs and SMTP behavior still need configuration/verification.
+- No Edge Functions exist yet for invitations and privileged membership changes.
+- RLS has not yet been exercised with multiple real user roles in an end-to-end test.
 
-## Invitation lifecycle
-1. Owner/Admin submits an email and requested role.
-2. Edge Function validates the caller is Owner/Admin and normalizes the email.
-3. Function creates a cryptographically random, single-use token; stores only a token hash and an expiry timestamp.
-4. Function sends an email containing the raw token link.
-5. Invitee signs in or creates an account using the invited email.
-6. Acceptance function verifies token hash, invitation status, expiry, and authenticated email; then inserts `project_members` and marks invitation accepted in one transaction.
-7. Revocation/expiry are also handled server-side.
+## Implementation sequence
+1. Add a browser Supabase client using only the publishable key.
+2. Wire signup/login/logout/session restoration/password reset to Supabase Auth.
+3. Add a data-access layer for workspaces, projects, tasks and profiles; migrate UI flows from localStorage to database operations.
+4. Add Edge Functions for invitations, acceptance, revocation and membership role changes. Validate caller role server-side and store only hashed, expiring invitation tokens.
+5. Test access using separate Owner/Admin/Member/non-member accounts and verify soft deletion.
+6. Configure production email, domain, deployment, monitoring and backups.
 
-## Frontend integration plan
-- Replace localStorage reads/writes for profile, projects, favorites and tasks with Supabase queries.
-- Keep UI rendering functions, but move data access into separate modules: `auth.js`, `projects.js`, `members.js`, `tasks.js`.
-- Use Supabase Auth session to protect app pages.
-- Do not put the service-role key in frontend code. The anon/publishable key is intended for browser use only when RLS is correctly configured.
-
-## Setup
-1. Create a Supabase project.
-2. Open SQL Editor and run `supabase/migrations/001_initial_schema.sql`.
-3. Configure Auth email confirmation, password recovery redirect URLs, and SMTP/email provider.
-4. Add project URL and anon/publishable key to a local config module; never commit private keys.
-5. Configure Edge Functions for invite creation/acceptance before enabling real invitations in the UI.
-
-## Not implemented by the SQL migration yet
-- Email delivery and invitation Edge Functions.
-- Password reset UI wiring.
-- Storage buckets and storage policies.
-- Notifications, push notifications, checklist, comments, recurring tasks, audit logs.
-- Production deployment, domain, monitoring, backups and restore testing.
-
-## Security notes
-- RLS is the authorization boundary; hiding buttons in the UI is not security.
-- Keep the service-role key server-side only.
-- Restrict project member writes to trusted server-side functions.
-- Invitation tokens must be random, single-use, hashed at rest, and expire.
-- Review and test every RLS policy with separate Owner/Admin/Member/non-member accounts before launch.
+## Security constraints
+- Never expose a Supabase secret/service-role key to the browser.
+- RLS is mandatory on every exposed table.
+- Membership writes and invitation transitions must not be trusted to browser-provided role values.
+- Authorization must be based on database membership, not user-editable metadata.
+- Do not call the system production-ready until role-based RLS and auth flows have been tested.
