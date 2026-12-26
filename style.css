@@ -283,6 +283,10 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 :root[data-theme="dark"] .dropdown,:root[data-theme="dark"] .dropdown a,:root[data-theme="dark"] .dropdown button{background:var(--surface);color:var(--black);border-color:var(--line)}
 :root[data-theme="dark"] .dropdown a:hover,:root[data-theme="dark"] .dropdown button:hover{background:var(--soft)}
 :root[data-theme="dark"] .project-card,:root[data-theme="dark"] .todo-item,:root[data-theme="dark"] .notification-item,:root[data-theme="dark"] .profile-card,:root[data-theme="dark"] .modal,:root[data-theme="dark"] .calendar,:root[data-theme="dark"] .day-task-choice,:root[data-theme="dark"] .event-pop{background:var(--surface);color:var(--black);border-color:var(--line)}
+:root[data-theme="dark"] .dashboard-panel,:root[data-theme="dark"] .task-list-panel,:root[data-theme="dark"] .task-detail-card{background:var(--surface);color:var(--black);border-color:var(--line)}
+:root[data-theme="dark"] .dashboard-stats>div{background:var(--surface-raised);color:var(--black)}
+:root[data-theme="dark"] .progress-track{background:#303a47}
+
 :root[data-theme="dark"] .project-card:hover{background:#25364c;border-color:#3979c9}
 :root[data-theme="dark"] .project-card:hover h3,:root[data-theme="dark"] .project-card:hover p,:root[data-theme="dark"] .project-card:hover .card-foot{color:var(--black)}
 :root[data-theme="dark"] .sub,:root[data-theme="dark"] .side-sub,:root[data-theme="dark"] .card-foot,:root[data-theme="dark"] .project-card p,:root[data-theme="dark"] .empty,:root[data-theme="dark"] .day-count,:root[data-theme="dark"] .calendar-hint{color:var(--muted)}
