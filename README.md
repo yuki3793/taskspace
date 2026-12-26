@@ -10,6 +10,7 @@ Applied database migrations:
 - `001_initial_schema.sql` — initial profile, project, project-member and task schema, triggers and RLS.
 - `002 taskspace_harden_column_permissions` — column-level update restrictions (applied in Supabase).
 - `003_workspace_architecture.sql` — combined Personal/Team workspaces, workspace membership, project-to-workspace relationship, automatic personal workspace on signup, and soft deletion.
+- `004_workspace_column_hardening.sql` — least-privilege column grants for project/workspace fields.
 
 Current database tables include `profiles`, `projects`, `project_members`, `tasks`, `workspaces`, and `workspace_members`. RLS is enabled on all of them. Project hard-delete is revoked for authenticated clients; use `deleted_at` for soft deletion.
 
