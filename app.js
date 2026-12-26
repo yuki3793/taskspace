@@ -1,7 +1,10 @@
 const $ = (s, root=document) => root.querySelector(s);
 const $$ = (s, root=document) => [...root.querySelectorAll(s)];
-const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
-const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+let activeStorageScope=sessionStorage.getItem('ts_auth_scope')||'guest';
+const scopedStorageKey=key=>'taskspace:'+activeStorageScope+':'+key;
+const read = (key, fallback) => { try { const scoped=localStorage.getItem(scopedStorageKey(key));const legacy=activeStorageScope==='guest'?localStorage.getItem(key):null;return JSON.parse(scoped??legacy)??fallback; } catch { return fallback; } };
+const write = (key, value) => localStorage.setItem(scopedStorageKey(key), JSON.stringify(value));
+let authUser=null;
 const todayISO = () => { const d=new Date(); return dateISO(d); };
 const dateISO = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 function shiftDate(n){const d=new Date();d.setDate(d.getDate()+n);return dateISO(d);}
@@ -81,7 +84,7 @@ function navbar(active){
 }
 function bindNav(){
  $('#userMenuBtn')?.addEventListener('click',()=>$('#userDropdown').classList.toggle('open'));
- $('#logoutBtn')?.addEventListener('click',()=>location.href='login.html');
+ $('#logoutBtn')?.addEventListener('click',async()=>{const {error}=await taskspaceSupabase.auth.signOut();if(error){showNotice(error.message);return;}sessionStorage.setItem('ts_auth_scope','guest');location.href='login.html';});
 }
 function taskCard(t,showProject=false){
  const p=projects.find(x=>Number(x.id)===Number(t.projectId));
