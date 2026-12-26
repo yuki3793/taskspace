@@ -29,7 +29,7 @@ if(legacyDemoProjectIds.size){
 let notifications=read('ts_notifications',[]);
 let taskPreferences=read('ts_task_preferences',{});
 let recentColors=read('ts_recent_colors_'+String(profile.email||'').toLowerCase(),[]);
-let themePreference=read('ts_theme','dark');
+let themePreference=localStorage.getItem('taskspace_theme_preference')||read('ts_theme','dark');
 let viewDate=new Date();
 let currentTaskId=null,selectedDay=todayISO();
 const palette=['#E53935','#D81B60','#8E24AA','#5E35B1','#3949AB','#1E88E5','#039BE5','#00ACC1','#00897B','#43A047','#7CB342','#C0CA33','#FDD835','#FB8C00','#F4511E','#6D4C41'];
@@ -277,7 +277,7 @@ function renderUser(){
  $('#app').innerHTML=navbar('user')+'<div class="layout profile-layout"><main class="main profile-main"><div class="page-head"><div><div class="eyebrow">บัญชีผู้ใช้</div><h1 class="page-title">โปรไฟล์</h1></div></div><form class="profile-card" id="profileForm"><div class="profile-top"><div class="big-avatar">'+initials(profile.name)+'</div><div><h2>'+esc(profile.name)+'</h2><p class="sub">'+esc(profile.email)+'</p></div></div><div class="field"><label>ชื่อ</label><input name="name" required maxlength="80" value="'+esc(profile.name)+'"></div><div class="field"><label>อีเมล (แก้ไขผ่านระบบยืนยันอีเมล)</label><input type="email" value="'+esc(profile.email)+'" disabled></div><button class="btn primary">บันทึกการเปลี่ยนแปลง</button></form><section class="profile-card theme-card" id="settings"><div class="theme-card-heading"><div><div class="eyebrow">การแสดงผล</div><h2>ธีมของ Taskspace</h2><p class="sub">เลือกโทนสีที่ใช้กับทุกหน้า และจะจำค่าตามบัญชีนี้</p></div><span class="theme-preview" aria-hidden="true"></span></div><div class="field"><label for="themeSelect">ธีม</label><select id="themeSelect"><option value="dark" '+(themePreference==='dark'?'selected':'')+'>Dark — มืด</option><option value="light" '+(themePreference==='light'?'selected':'')+'>Light — สว่าง</option><option value="system" '+(themePreference==='system'?'selected':'')+'>System — ตามอุปกรณ์</option></select></div><p class="theme-help">การเปลี่ยนธีมมีผลทันที รวมถึงหน้าโหลดและหน้าเข้าสู่ระบบ</p></section></main></div>';
  bindNav();
  $('#profileForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),name=String(f.get('name')||'').trim();if(!name)return showNotice('กรุณากรอกชื่อ');const {error}=await taskspaceSupabase.from('profiles').update({display_name:name}).eq('id',authUser.id);if(error)return showNotice(error.message);profile={...profile,name};save();renderUser();showNotice('บันทึกโปรไฟล์แล้ว');};
- $('#themeSelect').onchange=e=>{themePreference=e.target.value;write('ts_theme',themePreference);applyTheme();showNotice('เปลี่ยนธีมแล้ว');};
+ $('#themeSelect').onchange=e=>{themePreference=e.target.value;localStorage.setItem('taskspace_theme_preference',themePreference);write('ts_theme',themePreference);applyTheme();showNotice('เปลี่ยนธีมแล้ว');};
 }
 function authErrorMessage(error){
  const message=String(error?.message||'เกิดข้อผิดพลาดในการยืนยันตัวตน');
