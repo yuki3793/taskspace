@@ -10,29 +10,28 @@
 ## Applied database work
 1. Initial schema: profiles, projects, project_members, tasks, helper functions, triggers and RLS.
 2. Column-permission hardening: restricts sensitive field updates.
-3. Workspace architecture: adds workspaces/workspace_members, attaches projects to workspaces, creates a Personal Workspace on new signup, extends access helpers and enforces soft-delete behavior for projects.
-4. Workspace column hardening: restricts project/workspace updates to allowed business fields and soft-delete timestamps; ownership and workspace identity fields are immutable to browser clients.
+3. Workspace architecture: adds workspaces/workspace_members, attaches projects to workspaces, creates a Personal Workspace on signup, and extends access helpers.
+4. Workspace column hardening: restricts project/workspace updates to allowed business fields.
+5. Task workflow schema: adds project due dates and per-user favorites; task start dates, color, reminder days and soft-delete timestamp; normalized task participants and per-user progress with RLS.
+6. Task manager policy hardening: lets task creators, project managers, and designated task managers maintain participant assignments; adds a supporting progress index.
 
-The active database has zero users and zero project/task records at the time of the latest inspection, so no application records needed backfilling.
+## Current implementation boundary
+- Supabase Auth is connected and the user has confirmed signup/email confirmation works.
+- The browser app still stores projects, tasks, memberships, notifications and preferences in localStorage. Migrations 005–006 only prepare the database; they do not import or overwrite browser data.
+- Existing task UI uses email strings and numeric local IDs. The database uses UUIDs and authenticated user IDs. A deliberate mapping/data-access layer is required before switching reads/writes.
+- Task soft-delete column exists, but UI policy and data-layer behavior still need to be wired and verified.
+- Invitations are not yet a complete trusted workflow. Workspace/project membership changes must remain server-controlled.
 
-## Current blockers
-- Frontend has no Supabase client and still reads/writes application data through localStorage.
-- Login, signup and password recovery screens are UI only.
-- Auth email confirmation, redirect URLs and SMTP behavior still need configuration/verification.
-- No Edge Functions exist yet for invitations and privileged membership changes.
-- RLS has not yet been exercised with multiple real user roles in an end-to-end test.
-
-## Implementation sequence
-1. Add a browser Supabase client using only the publishable key.
-2. Wire signup/login/logout/session restoration/password reset to Supabase Auth.
-3. Add a data-access layer for workspaces, projects, tasks and profiles; migrate UI flows from localStorage to database operations.
-4. Add Edge Functions for invitations, acceptance, revocation and membership role changes. Validate caller role server-side and store only hashed, expiring invitation tokens.
-5. Test access using separate Owner/Admin/Member/non-member accounts and verify soft deletion.
-6. Configure production email, domain, deployment, monitoring and backups.
+## Next implementation sequence
+1. Build a data-access layer that maps local project/task fields to database columns and maps emails to auth user UUIDs.
+2. Add staged sync for projects and tasks without deleting localStorage records; verify owner data before enabling database as the source of truth.
+3. Wire participants and per-user progress through the normalized tables.
+4. Implement task soft deletion and restore semantics consistently in RLS and UI.
+5. Add invitation/acceptance/revocation Edge Functions with server-side role checks and expiring, hashed tokens.
+6. Test Owner/Admin/Member/non-member access using multiple accounts; verify RLS, soft deletion and data recovery before production.
 
 ## Security constraints
-- Never expose a Supabase secret/service-role key to the browser.
-- RLS is mandatory on every exposed table.
-- Membership writes and invitation transitions must not be trusted to browser-provided role values.
-- Authorization must be based on database membership, not user-editable metadata.
-- Do not call the system production-ready until role-based RLS and auth flows have been tested.
+- Never expose Supabase secret/service-role keys in browser code.
+- RLS is enabled for every new public table.
+- Assignment targets must be actual workspace/project users, not arbitrary email strings.
+- Do not call the system production-ready until multi-role RLS and end-to-end flows have been tested.
