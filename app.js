@@ -187,10 +187,43 @@ function renderUser(){
  $('#app').innerHTML=navbar('user')+'<div class="layout profile-layout"><main class="main profile-main"><div class="page-head"><div><div class="eyebrow">บัญชีผู้ใช้</div><h1 class="page-title">โปรไฟล์</h1></div></div><form class="profile-card" id="profileForm"><div class="profile-top"><div class="big-avatar">'+initials(profile.name)+'</div><div><h2>'+esc(profile.name)+'</h2><p class="sub">'+esc(profile.email)+'</p></div></div><div class="field"><label>ชื่อ</label><input name="name" required maxlength="80" value="'+esc(profile.name)+'"></div><div class="field"><label>อีเมล (แก้ไขผ่านระบบยืนยันอีเมล)</label><input type="email" value="'+esc(profile.email)+'" disabled></div><button class="btn primary">บันทึกการเปลี่ยนแปลง</button></form></main></div>';
  bindNav();$('#profileForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),name=String(f.get('name')||'').trim();if(!name)return showNotice('กรุณากรอกชื่อ');const {error}=await taskspaceSupabase.from('profiles').update({display_name:name}).eq('id',authUser.id);if(error)return showNotice(error.message);profile={...profile,name};save();renderUser();showNotice('บันทึกโปรไฟล์แล้ว');};
 }
+function authErrorMessage(error){
+ const message=String(error?.message||'เกิดข้อผิดพลาดในการยืนยันตัวตน');
+ if(/Invalid login credentials/i.test(message))return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
+ if(/Email not confirmed/i.test(message))return 'กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ';
+ if(/User already registered/i.test(message))return 'อีเมลนี้สมัครสมาชิกแล้ว';
+ if(/Password should be at least/i.test(message))return 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร';
+ return message;
+}
 function renderAuth(type){
- const cfg={login:{title:'ยินดีต้อนรับกลับ',desc:'เข้าสู่ระบบเพื่อจัดการงานและโปรเจกต์ของคุณ',fields:[['อีเมล','email','email'],['รหัสผ่าน','password','password']],button:'เข้าสู่ระบบ'},signin:{title:'สร้างบัญชีใหม่',desc:'เริ่มจัดการงานของคุณในพื้นที่เดียว',fields:[['ชื่อ','name','text'],['อีเมล','email','email'],['รหัสผ่าน','password','password'],['ยืนยันรหัสผ่าน','confirm','password']],button:'สมัครสมาชิก'},forgot:{title:'ลืมรหัสผ่าน?',desc:'กรอกอีเมลเพื่อรับรหัสยืนยัน',fields:[['อีเมล','email','email']],button:'ส่งรหัสยืนยัน'}}[type];
- $('#app').innerHTML=`<div class="auth-wrap"><section class="auth-brand"><a class="brand" href="login.html">task<span>space</span></a><div class="auth-copy"><h1>Make work<br>feel simple.</h1><p>พื้นที่จัดการโปรเจกต์ งาน และกำหนดส่งที่เรียบง่ายในที่เดียว</p></div></section><section class="auth-panel"><form class="auth-form" id="authForm"><h2>${cfg.title}</h2><p>${cfg.desc}</p>${cfg.fields.map(([l,n,t])=>`<div class="field"><label>${l}</label><input name="${n}" type="${t}" required></div>`).join('')}<button class="btn primary">${cfg.button}</button><div class="auth-links"><a href="login.html">เข้าสู่ระบบ</a><a href="signin.html">สมัครสมาชิก</a></div><div class="auth-note">Frontend prototype เท่านั้น ยังไม่มีระบบยืนยันตัวตนจริง</div></form></section></div>`;
- $('#authForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(type==='signin'){if(f.get('password')!==f.get('confirm'))return showNotice('รหัสผ่านไม่ตรงกัน');profile.name=f.get('name');profile.email=f.get('email');save();location.href='index.html';}else if(type==='login'){location.href='index.html';}else showNotice('ยังไม่ได้เชื่อมต่อบริการส่งอีเมล');};
+ const isRecovery=type==='forgot'&&new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
+ let cfg;
+ if(isRecovery)cfg={title:'ตั้งรหัสผ่านใหม่',desc:'กำหนดรหัสผ่านใหม่สำหรับบัญชีของคุณ',fields:[['รหัสผ่านใหม่','password','password'],['ยืนยันรหัสผ่านใหม่','confirm','password']],button:'บันทึกรหัสผ่าน'};
+ else cfg=({login:{title:'ยินดีต้อนรับกลับ',desc:'เข้าสู่ระบบเพื่อจัดการงานและโปรเจกต์ของคุณ',fields:[['อีเมล','email','email'],['รหัสผ่าน','password','password']],button:'เข้าสู่ระบบ'},signin:{title:'สร้างบัญชีใหม่',desc:'เริ่มจัดการงานของคุณในพื้นที่เดียว',fields:[['ชื่อ','name','text'],['อีเมล','email','email'],['รหัสผ่าน','password','password'],['ยืนยันรหัสผ่าน','confirm','password']],button:'สมัครสมาชิก'},forgot:{title:'ลืมรหัสผ่าน?',desc:'กรอกอีเมลเพื่อรับลิงก์ตั้งรหัสผ่านใหม่',fields:[['อีเมล','email','email']],button:'ส่งลิงก์รีเซ็ตรหัสผ่าน'}}[type]);
+ $('#app').innerHTML='<div class="auth-wrap"><section class="auth-brand"><a class="brand" href="login.html">task<span>space</span></a><div class="auth-copy"><h1>Make work<br>feel simple.</h1><p>พื้นที่จัดการโปรเจกต์ งาน และกำหนดส่งที่เรียบง่ายในที่เดียว</p></div></section><section class="auth-panel"><form class="auth-form" id="authForm"><h2>'+cfg.title+'</h2><p>'+cfg.desc+'</p>'+cfg.fields.map(([l,n,t])=>'<div class="field"><label>'+l+'</label><input name="'+n+'" type="'+t+'" required '+(t==='password'?'minlength="8"':'')+'></div>').join('')+'<button class="btn primary" id="authSubmit">'+cfg.button+'</button><div class="auth-links"><a href="login.html">เข้าสู่ระบบ</a><a href="signin.html">สมัครสมาชิก</a><a href="forgotpassword.html">ลืมรหัสผ่าน</a></div><div class="auth-note" id="authNote">'+(isRecovery?'ลิงก์รีเซ็ตรหัสผ่านได้รับการตรวจสอบแล้ว':'ระบบยืนยันตัวตนผ่าน Supabase Auth')+'</div></form></section></div>';
+ $('#authForm').onsubmit=async e=>{
+  e.preventDefault();const form=e.currentTarget,f=new FormData(form),button=$('#authSubmit');button.disabled=true;
+  try{
+   if(isRecovery){
+    if(f.get('password')!==f.get('confirm'))throw new Error('รหัสผ่านใหม่ไม่ตรงกัน');
+    const {error}=await taskspaceSupabase.auth.updateUser({password:f.get('password')});if(error)throw error;
+    showNotice('เปลี่ยนรหัสผ่านแล้ว');await taskspaceSupabase.auth.signOut();sessionStorage.setItem('ts_auth_scope','guest');location.href='login.html';return;
+   }
+   if(type==='signin'){
+    if(f.get('password')!==f.get('confirm'))throw new Error('รหัสผ่านไม่ตรงกัน');
+    const {data,error}=await taskspaceSupabase.auth.signUp({email:String(f.get('email')).trim().toLowerCase(),password:f.get('password'),options:{data:{display_name:String(f.get('name')).trim()},emailRedirectTo:location.origin+'/index.html'}});
+    if(error)throw error;
+    if(data.session){location.href='index.html';return;}
+    $('#authNote').textContent='สมัครสมาชิกแล้ว กรุณาเปิดอีเมลเพื่อยืนยันบัญชีก่อนเข้าสู่ระบบ';showNotice('ส่งลิงก์ยืนยันไปยังอีเมลแล้ว');
+   }else if(type==='login'){
+    const {error}=await taskspaceSupabase.auth.signInWithPassword({email:String(f.get('email')).trim().toLowerCase(),password:f.get('password')});if(error)throw error;location.href='index.html';return;
+   }else{
+    const {error}=await taskspaceSupabase.auth.resetPasswordForEmail(String(f.get('email')).trim().toLowerCase(),{redirectTo:location.origin+'/forgotpassword.html'});if(error)throw error;
+    $('#authNote').textContent='ส่งลิงก์รีเซ็ตรหัสผ่านแล้ว กรุณาตรวจสอบอีเมลของคุณ';showNotice('ส่งอีเมลรีเซ็ตรหัสผ่านแล้ว');
+   }
+  }catch(error){showNotice(authErrorMessage(error));}
+  finally{button.disabled=false;}
+ };
 }
 const page=document.body.dataset.page;
 if(page==='home'){renderHome();checkReminders();}else if(page==='project'){renderProject();checkReminders();}else if(page==='notifications')renderNotifications();else if(page==='user')renderUser();else renderAuth(page);
