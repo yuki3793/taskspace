@@ -1,54 +1,39 @@
-# Taskspace — Frontend prototype + Supabase backend foundation
+# Taskspace
 
-## Frontend
-The current HTML/CSS/JavaScript interface is still a prototype. Profile, project, task, member, preference and notification data currently use browser `localStorage`. Login, signup and password recovery pages are UI only until the Auth integration is completed.
+Taskspace is a browser-based task and project management app built with HTML, CSS, vanilla JavaScript, and Supabase.
 
-## Supabase status
-Project: `taskspace` (Seoul region)
+## Current implementation
 
-Applied database migrations:
-- `001_initial_schema.sql` — initial profile, project, project-member and task schema, triggers and RLS.
-- `002 taskspace_harden_column_permissions` — column-level update restrictions (applied in Supabase).
-- `003_workspace_architecture.sql` — combined Personal/Team workspaces, workspace membership, project-to-workspace relationship, automatic personal workspace on signup, and soft deletion.
-- `004_workspace_column_hardening.sql` — least-privilege column grants for project/workspace fields.
+- Supabase Auth: sign up, sign in, sign out, session restore, and password recovery.
+- Projects: stored in Supabase and synchronized with account-scoped local cache.
+- Project deletion: soft delete using `deleted_at`.
+- Project favorites: stored in Supabase.
+- Tasks, task participants, notifications, and some preferences currently remain browser-local; they are not yet fully synchronized across devices.
+- Profile display name is stored in Supabase.
+- Theme preference: Dark, Light, and System, stored locally per browser.
+- Skeleton loading states are provided on all entry pages.
 
-Current database tables include `profiles`, `projects`, `project_members`, `tasks`, `workspaces`, and `workspace_members`. RLS is enabled on all of them. Project hard-delete is revoked for authenticated clients; use `deleted_at` for soft deletion.
+## Database architecture
 
-## Architecture decisions
-- Workspace supports both Personal and Team.
+- A user receives a Personal Workspace on signup.
 - Projects belong to a Workspace.
 - Workspace roles: Owner, Admin, Member.
-- Project roles remain Admin and Member; the project creator is its owner/manager.
-- Project and Workspace deletion are soft deletes using `deleted_at`.
-- Membership writes remain server-controlled; invitation and membership management still need trusted Edge Functions.
+- Project-level roles and task workflow tables are defined in migrations.
+- Row Level Security is enabled on exposed application tables.
+- Membership changes and invitations must remain server-controlled; the current client UI is not an authorization boundary.
 
-## Remaining work
-1. Connect Supabase Auth to signup, login, logout, session restore and password recovery.
-2. Replace localStorage persistence for profiles, projects, tasks and favorites with Supabase queries.
-3. Build secure invitation/member-management Edge Functions.
-4. Test RLS using separate Owner/Admin/Member/non-member accounts.
-5. Configure Auth redirect URLs and email delivery, then prepare deployment.
+## Migrations
 
-## Security
-- The browser may use only the Supabase publishable key.
-- Never expose the Supabase secret/service-role key in frontend code.
-- RLS is the authorization boundary; UI visibility is not security.
-- Do not enable real invitations until server-side role checks and token expiry are implemented.
+See `supabase/migrations/` for the ordered schema and policy migrations. Migration 008 hardens the project insert policy by checking workspace membership directly.
 
-## Repository layout
-```text
-index.html
-project.html
-user.html
-login.html
-signin.html
-forgotpassword.html
-style.css
-app.js
-supabase/migrations/
-  001_initial_schema.sql
-  003_workspace_architecture.sql
-docs/
-  ERD.md
-  BACKEND_PLAN.md
-```
+## Local development
+
+Serve the repository root with a static server (for example, VS Code Live Server). Configure the Supabase Site URL and redirect URLs for both local development and the deployed domain.
+
+## Security notes
+
+- The frontend uses only the Supabase publishable key.
+- Never put a Supabase secret or service-role key in browser code.
+- RLS is the database authorization boundary; hiding UI controls is not security.
+- Enable leaked-password protection in Supabase Auth settings before public launch.
+- Do not enable real invitations until trusted server-side invitation workflows are deployed.
