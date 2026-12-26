@@ -66,10 +66,16 @@ async function persistProjectToSupabase(project,{syncFavorite=true}={}){
   const {error}=await taskspaceSupabase.from('projects').update({name:project.name,description:project.desc||null,due_date:project.deadline||null,...(project.deletedAt?{deleted_at:project.deletedAt}:{})}).eq('id',project.supabaseId);
   if(error)throw error;
  }else{
-  const {data,error}=await taskspaceSupabase.from('projects').insert({name:project.name,description:project.desc||null,due_date:project.deadline||null,created_by:authUser.id,workspace_id:workspaceId}).select('id').single();
+  const {data,error}=await taskspaceSupabase.rpc('create_project',{
+   _name:project.name,
+   _description:project.desc||null,
+   _due_date:project.deadline||null,
+   _workspace_id:workspaceId
+  });
   if(error)throw error;
-  if(!data?.id)throw new Error('บันทึกโปรเจกต์ไม่สำเร็จ: เซิร์ฟเวอร์ไม่ได้ส่งรหัสโปรเจกต์กลับมา');
-  project.supabaseId=data.id;
+  const projectId=typeof data==='string'?data:data?.id;
+  if(!projectId)throw new Error('สร้างโปรเจกต์ไม่สำเร็จ: เซิร์ฟเวอร์ไม่ได้ส่งรหัสโปรเจกต์กลับมา');
+  project.supabaseId=projectId;
   if(project.deletedAt){const {error:deleteError}=await taskspaceSupabase.from('projects').update({deleted_at:project.deletedAt}).eq('id',data.id);if(deleteError)throw deleteError;}
  }
  if(syncFavorite)await syncProjectFavorite(project);
