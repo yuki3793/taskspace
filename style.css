@@ -84,12 +84,12 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 }
 
 /* Project actions: keep the project title independent from right-aligned controls */
-.project-page-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:18px}
+.project-page-head{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:18px}
 .project-heading{min-width:0;display:block}
 .project-title-block{min-width:0}
 .project-title-block .page-title{overflow-wrap:anywhere}
 .project-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
-.back-home{order:3}
+.back-home{justify-self:start}
 .members-modal{width:min(560px,100%)}
 .modal-heading-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
 .icon-close{border:0;background:transparent;font-size:26px;line-height:1;color:#586273;cursor:pointer}
@@ -109,7 +109,7 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 .member-role.owner{background:#e8f1ff;color:#1554a2}.member-role.admin{background:#f0ebff;color:#5b3c9c}
 .member-status.accepted{background:#e8f7ee;color:#17683a}.member-status.pending{background:#fff4dc;color:#805600}
 .member-remove{border:0;background:transparent;color:#b42332;font-size:11px;cursor:pointer;padding:5px}
-@media(max-width:850px){.project-page-head{grid-template-columns:minmax(0,1fr);align-items:start}.project-actions{justify-content:flex-start}.back-home{order:3}}
-@media(max-width:600px){#inviteMemberForm{grid-template-columns:1fr}.member-row{flex-wrap:wrap}.member-info{min-width:calc(100% - 50px)}.member-role{margin-left:44px}.project-actions{gap:6px}.back-home{margin-left:auto}}
+@media(max-width:850px){.project-page-head{grid-template-columns:minmax(0,1fr);align-items:start}.project-actions{justify-content:flex-start}.back-home{justify-self:start}}
+@media(max-width:600px){#inviteMemberForm{grid-template-columns:1fr}.member-row{flex-wrap:wrap}.member-info{min-width:calc(100% - 50px)}.member-role{margin-left:44px}.project-actions{gap:6px}}
 .member-role-select{border:1px solid #cbd2dc;border-radius:18px;background:#f7f9fc;color:#394454;padding:4px 7px;font-size:11px;max-width:94px}
-@media(max-width:850px){.project-actions{justify-content:flex-end}.back-home{margin-left:0}}
+@media(max-width:520px){.project-page-head{grid-template-columns:1fr;gap:12px}.back-home,.project-heading,.project-actions{grid-column:1;grid-row:auto}.project-actions{justify-content:flex-start}}
