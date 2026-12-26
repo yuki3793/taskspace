@@ -225,6 +225,39 @@ function renderAuth(type){
   finally{button.disabled=false;}
  };
 }
-const page=document.body.dataset.page;
-if(page==='home'){renderHome();checkReminders();}else if(page==='project'){renderProject();checkReminders();}else if(page==='notifications')renderNotifications();else if(page==='user')renderUser();else renderAuth(page);
-if(page==='home'||page==='project')setInterval(checkReminders,60000);
+function migrateLegacyLocalData(userId){
+ const hasAccountData=localStorage.getItem('taskspace:'+userId+':ts_projects')!==null;
+ if(hasAccountData||localStorage.getItem('ts_legacy_migrated')==='true')return;
+ const legacyKeys=[];for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key&&key.startsWith('ts_'))legacyKeys.push(key);}
+ legacyKeys.forEach(key=>localStorage.setItem('taskspace:'+userId+':'+key,localStorage.getItem(key)));
+ localStorage.setItem('ts_legacy_migrated','true');
+}
+async function bootTaskspace(){
+ const page=document.body.dataset.page,authPages=['login','signin','forgot'];
+ const isRecovery=page==='forgot'&&new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
+ const {data,error}=await taskspaceSupabase.auth.getSession();
+ if(error){showNotice(error.message);if(!authPages.includes(page))location.href='login.html';return;}
+ const session=data.session;
+ if(!session){
+  if(activeStorageScope!=='guest')sessionStorage.setItem('ts_auth_scope','guest');
+  if(!authPages.includes(page)){location.replace('login.html');return;}
+  renderAuth(page);return;
+ }
+ authUser=session.user;
+ if(activeStorageScope!==authUser.id){
+  if(activeStorageScope==='guest')migrateLegacyLocalData(authUser.id);
+  activeStorageScope=authUser.id;sessionStorage.setItem('ts_auth_scope',authUser.id);location.reload();return;
+ }
+ if(authPages.includes(page)&&!isRecovery){location.replace('index.html');return;}
+ if(isRecovery){renderAuth('forgot');return;}
+ const {data:profileRow,error:profileError}=await taskspaceSupabase.from('profiles').select('display_name').eq('id',authUser.id).maybeSingle();
+ if(profileError){showNotice('โหลดโปรไฟล์ไม่สำเร็จ: '+profileError.message);return;}
+ profile={name:profileRow?.display_name||authUser.user_metadata?.display_name||authUser.email?.split('@')[0]||'ผู้ใช้งาน',email:authUser.email||'',photo:profile.photo||''};save();
+ if(page==='home'){renderHome();checkReminders();}
+ else if(page==='project'){renderProject();checkReminders();}
+ else if(page==='notifications')renderNotifications();
+ else if(page==='user')renderUser();
+ else location.replace('index.html');
+ if(page==='home'||page==='project')setInterval(checkReminders,60000);
+}
+bootTaskspace();
