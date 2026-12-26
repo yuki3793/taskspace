@@ -58,9 +58,9 @@ function taskCard(t,showProject=false){
  return `<div class="todo-item task-side-item"><div class="todo-title-row"><span class="task-color" style="background:${esc(taskColor(t))}"></span><strong>${esc(t.title)}</strong><button class="mini-icon danger-text" data-delete-task="${t.id}" title="ลบรายการ">×</button></div>${showProject&&p?'<small>'+esc(p.name)+'</small>':''}<small>กำหนดส่ง ${esc(t.deadline||'ไม่ระบุ')}</small><div class="side-task-actions"><button class="text-button" data-open-task="${t.id}">เปิดงาน</button><button class="text-button" data-submit-task="${t.id}">ส่งงาน</button></div></div>`;
 }
 function bindSideActions(){
- $('[data-delete-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.deleteTask);if(!t||!canEditTask(t)){alert('เฉพาะหัวหน้าคุมงานหรือผู้รับผิดชอบเท่านั้นที่ลบงานได้');return;}if(confirm('ลบรายการนี้ใช่หรือไม่?')){tasks=tasks.filter(x=>x.id!==t.id);save();location.reload();}});
+ $('[ data-delete-task ]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.deleteTask);if(!t||!canEditTask(t)){alert('เฉพาะหัวหน้าคุมงานหรือผู้รับผิดชอบเท่านั้นที่ลบงานได้');return;}if(confirm('ลบรายการนี้ใช่หรือไม่?')){tasks=tasks.filter(x=>x.id!==t.id);save();location.reload();}});
  $$('[data-open-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.openTask);if(t)location.href='project.html?id='+t.projectId+'&task='+t.id;});
- $$('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(x=>String(x.id)===b.dataset.submitTask)));
+ $('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(x=>String(x.id)===b.dataset.submitTask)));
 }
 function homeSidePanel(){
  const groups=projects.map(p=>({project:p,items:tasks.filter(t=>Number(t.projectId)===Number(p.id)&&canSeeTask(t)&&statusFor(t)!=='done')})).filter(g=>g.items.length);
@@ -124,11 +124,11 @@ function renderProject(){
  $('#taskForm').onsubmit=e=>{e.preventDefault();if(editingTask&&!canEditTask(editingTask))return alert('ไม่มีสิทธิ์แก้ไขงานนี้');const f=new FormData(e.currentTarget),v=$('#taskForm').elements;if(f.get('deadline')<f.get('date'))return alert('วันที่ส่งต้องไม่ก่อนวันที่เริ่ม');const assignees=[...$$('input[name="assignees"]:checked')].map(x=>x.value),workers=[...$$('input[name="workers"]:checked')].map(x=>x.value);if(!assignees.length)return alert('เลือกผู้รับผิดชอบอย่างน้อย 1 คน');if(!workers.length)return alert('เลือกผู้ที่สามารถทำงานได้อย่างน้อย 1 คน');if(assignees.some(a=>!workers.includes(a)))return alert('ผู้รับผิดชอบต้องอยู่ในรายชื่อคนที่ทำงานนี้ได้');if(editingTask&&!canEditTask(editingTask))return alert('คุณไม่มีสิทธิ์แก้ไขงานนี้');
  const data={title:f.get('title'),desc:f.get('desc'),date:f.get('date'),deadline:f.get('deadline'),taskManager:f.get('taskManager'),assignees,workers,reminder:f.get('reminder'),color:f.get('color'),projectId:id};if(editingTask){if(!isTaskManager(editingTask)){data.taskManager=editingTask.taskManager;data.assignees=editingTask.assignees;data.workers=editingTask.workers;data.reminder=editingTask.reminder;data.color=editingTask.color;}Object.assign(editingTask,data);}else tasks.push({id:Date.now(),...data,status:'todo',progress:0,progressByUser:Object.fromEntries(assignees.map(a=>[a,0]))});recentColors=[data.color,...recentColors.filter(c=>c!==data.color)].slice(0,4);save();$('#taskModal').classList.remove('open');renderProject();};
  $('#deleteTask').onclick=()=>{if(editingTask&&canEditTask(editingTask)&&confirm('ลบ To-do นี้ใช่หรือไม่?')){tasks=tasks.filter(t=>t.id!==editingTask.id);save();renderProject();}};
- $('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(t=>String(t.id)===b.dataset.submitTask)));
- $('[data-open-edit]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.openEdit);if(t)openEdit(t);});
- $('[data-progress-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.progressTask);if(!t||!canEditTask(t))return;const value=prompt('ความคืบหน้าของคุณ (0–100)',String(progressOf(t)));if(value===null)return;const n=Number(value);if(!Number.isInteger(n)||n<0||n>100)return alert('กรอกตัวเลข 0 ถึง 100');t.progressByUser??={};t.progressByUser[currentEmail()]=n;t.status=statusFor(t);save();renderProject();});
- $('[data-personal-color]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalColor),'color',el.value);renderProject();});
- $('[data-personal-reminder]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalReminder),'days',el.value);renderProject();});
+ $('[ data-submit-task ]').forEach(b=>b.onclick=()=>submitTask(tasks.find(t=>String(t.id)===b.dataset.submitTask)));
+ $('[ data-open-edit ]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.openEdit);if(t)openEdit(t);});
+ $('[ data-progress-task ]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.progressTask);if(!t||!canEditTask(t))return;const value=prompt('ความคืบหน้าของคุณ (0–100)',String(progressOf(t)));if(value===null)return;const n=Number(value);if(!Number.isInteger(n)||n<0||n>100)return alert('กรอกตัวเลข 0 ถึง 100');t.progressByUser??={};t.progressByUser[currentEmail()]=n;t.status=statusFor(t);save();renderProject();});
+ $('[ data-personal-color ]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalColor),'color',el.value);renderProject();});
+ $('[ data-personal-reminder ]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalReminder),'days',el.value);renderProject();});
  $('#closeSubmit').onclick=()=>$('#submitModal').classList.remove('open');
  const urlTask=new URLSearchParams(location.search).get('task');if(urlTask){const t=projectTasks.find(x=>String(x.id)===urlTask);if(t)openEdit(t);}
 }
