@@ -2,25 +2,30 @@ const $ = (s, root=document) => root.querySelector(s);
 const $$ = (s, root=document) => [...root.querySelectorAll(s)];
 let activeStorageScope=sessionStorage.getItem('ts_auth_scope')||'guest';
 const scopedStorageKey=key=>'taskspace:'+activeStorageScope+':'+key;
-const hadStoredProjects=localStorage.getItem(scopedStorageKey('ts_projects'))!==null||(activeStorageScope==='guest'&&localStorage.getItem('ts_projects')!==null);
 const read = (key, fallback) => { try { const scoped=localStorage.getItem(scopedStorageKey(key));const legacy=activeStorageScope==='guest'?localStorage.getItem(key):null;return JSON.parse(scoped??legacy)??fallback; } catch { return fallback; } };
 const write = (key, value) => localStorage.setItem(scopedStorageKey(key), JSON.stringify(value));
 let authUser=null;
 const todayISO = () => { const d=new Date(); return dateISO(d); };
 const dateISO = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
 function shiftDate(n){const d=new Date();d.setDate(d.getDate()+n);return dateISO(d);}
-let projects=read('ts_projects',[
- {id:1,name:'Website redesign',desc:'ออกแบบและพัฒนาเว็บไซต์จัดการงาน',deadline:shiftDate(5),favorite:true},
- {id:2,name:'Database assignment',desc:'ออกแบบฐานข้อมูลและเขียน SQL',deadline:shiftDate(2),favorite:false},
- {id:3,name:'Personal study',desc:'รวบรวมงานและหัวข้อที่ต้องทบทวน',deadline:shiftDate(14),favorite:true}
-]);
-if(!hadStoredProjects)projects.forEach(p=>{if([1,2,3].includes(Number(p.id)))p.localSeed=true;});
+const demoProjectDefinitions=[
+ {name:'Website redesign',desc:'ออกแบบและพัฒนาเว็บไซต์จัดการงาน'},
+ {name:'Database assignment',desc:'ออกแบบฐานข้อมูลและเขียน SQL'},
+ {name:'Personal study',desc:'รวบรวมงานและหัวข้อที่ต้องทบทวน'}
+];
+let projects=read('ts_projects',[]);
+const legacyDemoProjectIds=new Set(projects.filter(p=>p.localSeed===true||demoProjectDefinitions.some(seed=>p.name===seed.name&&p.desc===seed.desc)).map(p=>Number(p.id)));
+if(legacyDemoProjectIds.size){
+ projects=projects.filter(p=>!legacyDemoProjectIds.has(Number(p.id)));
+ write('ts_projects',projects);
+}
 let profile=read('ts_profile',{name:'ผู้ใช้งาน',email:'hello@example.com',photo:''});
 let projectMembers=read('ts_project_members',[]);
-let tasks=read('ts_tasks',[
- {id:1,title:'ส่ง wireframe',date:shiftDate(1),deadline:shiftDate(2),status:'todo',progress:0,color:'#2878e5',desc:'ตรวจหน้า Home และ โปรเจกต์',projectId:1,assignees:['hello@example.com'],workers:['hello@example.com'],taskManager:'hello@example.com',reminder:'1',progressByUser:{'hello@example.com':0}},
- {id:2,title:'ทบทวน JavaScript',date:shiftDate(0),deadline:shiftDate(3),status:'doing',progress:35,color:'#16a085',desc:'อ่านเรื่อง array และ object',projectId:1,assignees:['hello@example.com'],workers:['hello@example.com'],taskManager:'hello@example.com',reminder:'none',progressByUser:{'hello@example.com':35}}
-]);
+let tasks=read('ts_tasks',[]);
+if(legacyDemoProjectIds.size){
+ tasks=tasks.filter(task=>!legacyDemoProjectIds.has(Number(task.projectId)));
+ write('ts_tasks',tasks);
+}
 let notifications=read('ts_notifications',[]);
 let taskPreferences=read('ts_task_preferences',{});
 let recentColors=read('ts_recent_colors_'+String(profile.email||'').toLowerCase(),[]);
