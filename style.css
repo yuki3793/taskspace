@@ -122,10 +122,10 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 .folder-icon{color:#1766cf}.folder-count{margin-left:auto;background:#edf4ff;color:#1766cf;border-radius:20px;padding:2px 7px;font-size:11px}
 .folder-tasks{padding-top:8px}.task-side-item{margin:7px 0}.todo-title-row{display:flex;align-items:center;gap:7px}.todo-title-row strong{flex:1;min-width:0}.mini-icon{border:0;background:transparent;font-size:18px}.danger-text{color:#b42332}.side-task-actions{display:flex;gap:12px;margin-top:6px}.text-button{border:0;background:transparent;color:#1766cf;padding:3px 0;font-size:12px;cursor:pointer}
 .project-mini-progress{margin-top:15px}.project-mini-progress>div:first-child,.person-progress>div:first-child{display:flex;justify-content:space-between;font-size:12px;margin-bottom:5px}.project-mini-progress small{color:var(--muted);font-size:11px}
-.progress-track{height:8px;background:#e8edf4;border-radius:10px;overflow:hidden}.progress-track i{display:block;height:100%;background:#1766cf;border-radius:10px}
-.dashboard-panel,.task-list-panel{border:1px solid var(--line);border-radius:14px;padding:18px;margin:0 0 24px}
+.progress-track{height:8px;background:var(--progress-track,#e8edf4);border-radius:10px;overflow:hidden}.progress-track i{display:block;height:100%;background:#1766cf;border-radius:10px}
+.dashboard-panel,.task-list-panel{border:1px solid var(--line);border-radius:14px;padding:18px;margin:0 0 24px;background:var(--surface,#fff);color:var(--black)}
 .dashboard-heading{display:flex;justify-content:space-between;align-items:center;margin-bottom:12px}.dashboard-heading h2,.task-list-panel h2{font-size:18px;margin:2px 0}.dashboard-total{text-align:right}.dashboard-total strong{display:block;font-size:26px;color:#1766cf}.dashboard-total small,.dashboard-stats small{color:var(--muted)}
-.dashboard-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}.dashboard-stats>div{background:#f4f7fb;border-radius:9px;padding:10px}.dashboard-stats b{display:block;font-size:19px}.dashboard-stats small{font-size:11px}
+.dashboard-stats{display:grid;grid-template-columns:repeat(3,1fr);gap:10px;margin:16px 0}.dashboard-stats>div{background:var(--surface-raised,#f4f7fb);border-radius:9px;padding:10px}.dashboard-stats b{display:block;font-size:19px}.dashboard-stats small{font-size:11px}
 .people-progress h3{font-size:14px;margin:12px 0}.person-progress{margin:10px 0}.person-progress .progress-track{height:6px}
 .task-detail-card{border:1px solid var(--line);border-radius:11px;padding:13px;margin:10px 0}.task-detail-top{display:flex;align-items:center;gap:9px;margin-bottom:10px}.task-detail-title{flex:1;min-width:0}.task-detail-title b,.task-detail-title small{display:block}.task-detail-title small,.task-people{font-size:11px;color:var(--muted)}.task-percent{font-weight:700;color:#1766cf}.task-people{display:flex;flex-wrap:wrap;gap:9px;margin-top:8px}.task-detail-actions{display:flex;gap:14px;align-items:center;margin-top:8px}.panel-title-row{display:flex;align-items:center;justify-content:space-between}.panel-title-row span{font-size:12px;color:var(--muted)}
 .task-color{display:inline-block;width:8px;height:27px;border-radius:5px;flex:none}.task-detail-top .task-color{height:34px}
@@ -274,8 +274,8 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 
 
 /* Theme preferences: dark is the default; light and system are selectable in Profile. */
-:root[data-theme="light"]{color-scheme:light;--white:#fff;--black:#17191d;--muted:#505967;--line:#cbd2dc;--soft:#f1f3f6;--surface:#fff;--surface-raised:#f7f8fa;--skeleton-base:#edf0f4;--skeleton-shine:rgba(255,255,255,.78)}
-:root[data-theme="dark"]{color-scheme:dark;--white:#11151b;--black:#e8edf5;--muted:#a8b2c1;--line:#343d49;--soft:#202833;--surface:#1b222c;--surface-raised:#252e3a;--skeleton-base:#2a3441;--skeleton-shine:rgba(255,255,255,.13)}
+:root[data-theme="light"]{color-scheme:light;--white:#fff;--black:#17191d;--muted:#505967;--line:#cbd2dc;--soft:#f1f3f6;--surface:#fff;--surface-raised:#f7f8fa;--progress-track:#e8edf4;--skeleton-base:#edf0f4;--skeleton-shine:rgba(255,255,255,.78)}
+:root[data-theme="dark"]{color-scheme:dark;--white:#11151b;--black:#e8edf5;--muted:#a8b2c1;--line:#343d49;--soft:#202833;--surface:#1b222c;--surface-raised:#252e3a;--progress-track:#303a47;--skeleton-base:#2a3441;--skeleton-shine:rgba(255,255,255,.13)}
 :root[data-theme="dark"] body{background:var(--white);color:var(--black)}
 :root[data-theme="dark"] .navbar{background:var(--surface);border-color:var(--line)}
 :root[data-theme="dark"] .navlinks a{color:#bac4d2}
@@ -316,3 +316,9 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 .theme-preview{width:58px;height:42px;flex:none;border-radius:10px;border:1px solid var(--line);background:linear-gradient(90deg,#17191d 50%,#fff 50%);box-shadow:0 2px 8px #00000012}
 .theme-help{color:var(--muted);font-size:12px;margin:10px 0 0}
 @media(max-width:520px){.theme-card{padding:17px}.theme-card-heading{align-items:flex-start}}
+
+/* Keep dashboard surfaces and progress tracks aligned with the selected theme. */
+:root[data-theme="dark"] .dashboard-panel,:root[data-theme="dark"] .task-list-panel{background:var(--surface)!important;color:var(--black);border-color:var(--line)}
+:root[data-theme="dark"] .dashboard-panel .progress-track,:root[data-theme="dark"] .task-list-panel .progress-track{background:var(--progress-track)!important}
+:root[data-theme="dark"] .dashboard-panel .progress-track i,:root[data-theme="dark"] .task-list-panel .progress-track i{background:var(--blue)}
+:root[data-theme="dark"] .dashboard-panel .dashboard-stats>div{background:var(--surface-raised)!important;color:var(--black)}
