@@ -2,6 +2,7 @@ const $ = (s, root=document) => root.querySelector(s);
 const $$ = (s, root=document) => [...root.querySelectorAll(s)];
 let activeStorageScope=sessionStorage.getItem('ts_auth_scope')||'guest';
 const scopedStorageKey=key=>'taskspace:'+activeStorageScope+':'+key;
+const hadStoredProjects=localStorage.getItem(scopedStorageKey('ts_projects'))!==null||(activeStorageScope==='guest'&&localStorage.getItem('ts_projects')!==null);
 const read = (key, fallback) => { try { const scoped=localStorage.getItem(scopedStorageKey(key));const legacy=activeStorageScope==='guest'?localStorage.getItem(key):null;return JSON.parse(scoped??legacy)??fallback; } catch { return fallback; } };
 const write = (key, value) => localStorage.setItem(scopedStorageKey(key), JSON.stringify(value));
 let authUser=null;
@@ -13,6 +14,7 @@ let projects=read('ts_projects',[
  {id:2,name:'Database assignment',desc:'ออกแบบฐานข้อมูลและเขียน SQL',deadline:shiftDate(2),favorite:false},
  {id:3,name:'Personal study',desc:'รวบรวมงานและหัวข้อที่ต้องทบทวน',deadline:shiftDate(14),favorite:true}
 ]);
+if(!hadStoredProjects)projects.forEach(p=>{if([1,2,3].includes(Number(p.id)))p.localSeed=true;});
 let profile=read('ts_profile',{name:'ผู้ใช้งาน',email:'hello@example.com',photo:''});
 let projectMembers=read('ts_project_members',[]);
 let tasks=read('ts_tasks',[
@@ -70,6 +72,7 @@ async function syncProjectsWithSupabase(){
  if(error)throw error;
  const remoteIds=new Set((remoteProjects||[]).map(row=>row.id));
  for(const project of projects){
+  if(project.localSeed&&!project.supabaseId)continue;
   if(!project.supabaseId||remoteIds.has(project.supabaseId)||project.deletedAt)await persistProjectToSupabase(project);
  }
  const {data:latest,error:latestError}=await taskspaceSupabase.from('projects').select('id,name,description,due_date').is('deleted_at',null).order('created_at');
