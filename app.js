@@ -32,6 +32,59 @@ const myTaskPrefs=t=>taskPreferences[currentEmail()]?.[t.id]||{};
 const taskColor=t=>myTaskPrefs(t).color||t.color||'#2878e5';
 function setMyTaskPref(taskId,key,value){taskPreferences[currentEmail()]??={};taskPreferences[currentEmail()][taskId]??={};taskPreferences[currentEmail()][taskId][key]=value;write('ts_task_preferences',taskPreferences);}
 const save=()=>{write('ts_projects',projects);write('ts_tasks',tasks);write('ts_profile',profile);write('ts_project_members',projectMembers);write('ts_notifications',notifications);write('ts_recent_colors_'+currentEmail(),recentColors);write('ts_task_preferences',taskPreferences);};
+async function getPersonalWorkspaceId(){
+ const {data,error}=await taskspaceSupabase.from('workspaces').select('id').eq('created_by',authUser.id).eq('kind','personal').is('deleted_at',null).maybeSingle();
+ if(error)throw error;
+ if(!data?.id)throw new Error('ไม่พบ Personal Workspace ของบัญชีนี้');
+ return data.id;
+}
+async function syncProjectFavorite(project){
+ if(!authUser||!project.supabaseId)return;
+ if(project.favorite){
+  const {data,error:readError}=await taskspaceSupabase.from('project_favorites').select('project_id').eq('project_id',project.supabaseId).eq('user_id',authUser.id).maybeSingle();
+  if(readError)throw readError;
+  if(!data){const {error}=await taskspaceSupabase.from('project_favorites').insert({project_id:project.supabaseId,user_id:authUser.id});if(error)throw error;}
+ }else{
+  const {error}=await taskspaceSupabase.from('project_favorites').delete().eq('project_id',project.supabaseId).eq('user_id',authUser.id);
+  if(error)throw error;
+ }
+}
+async function persistProjectToSupabase(project){
+ if(!authUser)return;
+ const workspaceId=await getPersonalWorkspaceId();
+ if(project.supabaseId){
+  const {error}=await taskspaceSupabase.from('projects').update({name:project.name,description:project.desc||null,due_date:project.deadline||null,...(project.deletedAt?{deleted_at:project.deletedAt}:{})}).eq('id',project.supabaseId);
+  if(error)throw error;
+ }else{
+  const {data,error}=await taskspaceSupabase.from('projects').insert({name:project.name,description:project.desc||null,due_date:project.deadline||null,created_by:authUser.id,workspace_id:workspaceId}).select('id').single();
+  if(error)throw error;
+  project.supabaseId=data.id;
+  if(project.deletedAt){const {error:deleteError}=await taskspaceSupabase.from('projects').update({deleted_at:project.deletedAt}).eq('id',data.id);if(deleteError)throw deleteError;}
+ }
+ await syncProjectFavorite(project);
+ save();
+}
+async function syncProjectsWithSupabase(){
+ if(!authUser)return;
+ const {data:remoteProjects,error}=await taskspaceSupabase.from('projects').select('id').is('deleted_at',null);
+ if(error)throw error;
+ const remoteIds=new Set((remoteProjects||[]).map(row=>row.id));
+ for(const project of projects){
+  if(!project.supabaseId||remoteIds.has(project.supabaseId))await persistProjectToSupabase(project);
+ }
+ const {data:latest,error:latestError}=await taskspaceSupabase.from('projects').select('id,name,description,due_date').is('deleted_at',null).order('created_at');
+ if(latestError)throw latestError;
+ const {data:favorites,error:favError}=await taskspaceSupabase.from('project_favorites').select('project_id').eq('user_id',authUser.id);
+ if(favError)throw favError;
+ const favoriteIds=new Set((favorites||[]).map(row=>row.project_id));
+ for(const row of latest||[]){
+  let local=projects.find(project=>project.supabaseId===row.id);
+  if(!local){local={id:Date.now()+Math.floor(Math.random()*100000),supabaseId:row.id,name:row.name,desc:row.description||'',deadline:row.due_date||'',favorite:favoriteIds.has(row.id)};projects.push(local);ensureOwner(local.id);}
+  else local.favorite=favoriteIds.has(row.id);
+ }
+ save();
+}
+
 const daysUntil=date=>Math.round((new Date(date+'T00:00:00')-new Date(todayISO()+'T00:00:00'))/86400000);
 const projectMembersFor=id=>projectMembers.filter(m=>Number(m.projectId)===Number(id)&&m.status!=='removed');
 function ensureOwner(id){
@@ -106,11 +159,11 @@ function projectSidePanel(id,projectTasks){
 function renderHome(){
  $('#app').innerHTML=navbar('home')+`<div class="layout"><main class="main"><div class="page-head"><div><div class="eyebrow">ภาพรวมงาน</div><h1 class="page-title">โปรเจกต์</h1><p class="sub">รวมโปรเจกต์และงานที่กำลังดำเนินการ</p></div><button class="btn primary" id="addProject">＋ สร้างโปรเจกต์</button></div><div class="project-grid">${projects.filter(p=>!p.deletedAt).map(p=>{const list=tasks.filter(t=>Number(t.projectId)===Number(p.id));const done=list.filter(t=>statusFor(t)==='done').length;const pct=list.length?Math.round(list.reduce((s,t)=>s+overallProgress(t),0)/list.length):0;return `<article class="project-card"><div class="card-top"><span class="eyebrow">PROJECT</span><button class="star ${p.favorite?'on':''}" data-fav="${p.id}">${p.favorite?'★':'☆'}</button></div><a href="project.html?id=${p.id}"><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p></a><div class="project-mini-progress"><div><span>ความคืบหน้า</span><b>${pct}%</b></div><div class="progress-track"><i style="width:${pct}%"></i></div><small>${done}/${list.length} งานเสร็จ</small></div><div class="card-foot"><span><span class="dot ${daysUntil(p.deadline)<=3?'danger':'blue'}"></span>${daysUntil(p.deadline)<0?'เลยกำหนดส่ง':daysUntil(p.deadline)<=3?'ใกล้ กำหนดส่ง':'กำหนดส่ง'} · ${p.deadline}</span><a href="project.html?id=${p.id}">เปิด →</a>${isProjectManager(p.id)?'<button type="button" class="text-button danger-text" data-delete-project="'+p.id+'">ลบโปรเจกต์</button>':''}</div></article>`;}).join('')}</div></main>${homeSidePanel()}</div><div class="modal-backdrop" id="projectModal"><form class="modal" id="projectForm"><h2>สร้างโปรเจกต์</h2><p>เพิ่มพื้นที่สำหรับจัดการงานของคุณ</p><div class="field"><label>ชื่อโปรเจกต์</label><input name="name" required maxlength="60"></div><div class="field"><label>คำอธิบาย</label><textarea name="desc"></textarea></div><div class="field"><label>กำหนดส่ง</label><input name="deadline" type="date" required value="${shiftDate(7)}"></div><div class="form-actions"><button type="button" class="btn" data-close>ยกเลิก</button><button class="btn primary">สร้างโปรเจกต์</button></div></form></div><div class="modal-backdrop" id="submitModal"><section class="modal celebration-modal"><div class="celebration-mark">✓</div><h2>ยินดีด้วย!</h2><p id="submitMessage">ส่งงานเรียบร้อยแล้ว</p><div class="form-actions"><button class="btn primary" id="closeSubmit">ตกลง</button></div></section></div>`;
  bindBackdropDismiss(); bindNav();bindSideActions();
- $$('[data-fav]').forEach(b=>b.onclick=e=>{e.preventDefault();const p=projects.find(x=>x.id===Number(b.dataset.fav));p.favorite=!p.favorite;save();renderHome();});
+ $('[data-fav]').forEach(b=>b.onclick=async e=>{e.preventDefault();const p=projects.find(x=>x.id===Number(b.dataset.fav));if(!p)return;p.favorite=!p.favorite;save();renderHome();try{await persistProjectToSupabase(p);}catch(error){showNotice('บันทึก Favorite ไป Supabase ไม่สำเร็จ: '+error.message);}});
  $$('[data-delete-project]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();const p=projects.find(x=>Number(x.id)===Number(b.dataset.deleteProject));if(!p||!isProjectManager(p.id))return showNotice('เฉพาะเจ้าของโปรเจกต์เท่านั้นที่ลบได้');askConfirm('ต้องการลบโปรเจกต์ "'+p.name+'" ใช่ไหม? ข้อมูลจะถูกซ่อนและยังเก็บไว้',()=>{p.deletedAt=new Date().toISOString();save();renderHome();});});
  $('#addProject').onclick=()=>$('#projectModal').classList.add('open');
  $('[data-close]').onclick=()=>$('#projectModal').classList.remove('open');
- $('#projectForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.currentTarget);const newProject={id:Date.now(),name:f.get('name'),desc:f.get('desc'),deadline:f.get('deadline'),favorite:false};projects.push(newProject);projectMembers.push({id:'owner-'+newProject.id,projectId:newProject.id,name:profile.name,email:currentEmail(),role:'owner',status:'accepted'});save();renderHome();};
+ $('#projectForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const newProject={id:Date.now(),name:f.get('name'),desc:f.get('desc'),deadline:f.get('deadline'),favorite:false};projects.push(newProject);projectMembers.push({id:'owner-'+newProject.id,projectId:newProject.id,name:profile.name,email:currentEmail(),role:'owner',status:'accepted'});save();renderHome();try{await persistProjectToSupabase(newProject);showNotice('สร้างโปรเจกต์และบันทึกบน Supabase แล้ว');}catch(error){showNotice('เก็บโปรเจกต์ไว้ในเครื่องแล้ว แต่ซิงก์ Supabase ไม่สำเร็จ: '+error.message);}};
  $('#closeSubmit').onclick=()=>$('#submitModal').classList.remove('open');
 }
 function progressBar(p){return `<div class="progress-track"><i style="width:${Math.max(0,Math.min(100,p))}%"></i></div>`;}
@@ -252,7 +305,7 @@ async function bootTaskspace(){
  if(isRecovery){renderAuth('forgot');return;}
  const {data:profileRow,error:profileError}=await taskspaceSupabase.from('profiles').select('display_name').eq('id',authUser.id).maybeSingle();
  if(profileError){showNotice('โหลดโปรไฟล์ไม่สำเร็จ: '+profileError.message);return;}
- profile={name:profileRow?.display_name||authUser.user_metadata?.display_name||authUser.email?.split('@')[0]||'ผู้ใช้งาน',email:authUser.email||'',photo:profile.photo||''};save();
+ profile={name:profileRow?.display_name||authUser.user_metadata?.display_name||authUser.email?.split('@')[0]||'ผู้ใช้งาน',email:authUser.email||'',photo:profile.photo||''};try{await syncProjectsWithSupabase();}catch(syncError){console.error('Taskspace project sync failed:',syncError);showNotice('ซิงก์โปรเจกต์กับ Supabase ไม่สำเร็จ ข้อมูลในเครื่องยังอยู่: '+syncError.message);}save();
  if(page==='home'){renderHome();checkReminders();}
  else if(page==='project'){renderProject();checkReminders();}
  else if(page==='notifications')renderNotifications();
