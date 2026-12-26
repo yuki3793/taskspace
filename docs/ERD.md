@@ -1,15 +1,15 @@
-# Taskspace — ER Diagram (MVP)
+# Taskspace — ER Diagram (current backend)
 
 ```mermaid
 erDiagram
   AUTH_USERS ||--|| PROFILES : has
-  AUTH_USERS ||--o{ PROJECTS : owns
+  AUTH_USERS ||--o{ WORKSPACES : creates
+  WORKSPACES ||--o{ WORKSPACE_MEMBERS : contains
+  AUTH_USERS ||--o{ WORKSPACE_MEMBERS : joins
+  WORKSPACES ||--o{ PROJECTS : contains
+  AUTH_USERS ||--o{ PROJECTS : creates
   PROJECTS ||--o{ PROJECT_MEMBERS : contains
   AUTH_USERS ||--o{ PROJECT_MEMBERS : joins
-  PROJECTS ||--o{ PROJECT_INVITATIONS : invites
-  AUTH_USERS ||--o{ PROJECT_INVITATIONS : sends
-  AUTH_USERS ||--o{ PROJECT_FAVORITES : saves
-  PROJECTS ||--o{ PROJECT_FAVORITES : favorited
   PROJECTS ||--o{ TASKS : contains
   AUTH_USERS ||--o{ TASKS : creates
   AUTH_USERS o|--o{ TASKS : assigned
@@ -19,20 +19,36 @@ erDiagram
     text email
   }
   PROFILES {
-    uuid id PK
-    text full_name
+    uuid id PK,FK
+    text display_name
     text avatar_url
     timestamptz created_at
     timestamptz updated_at
   }
-  PROJECTS {
+  WORKSPACES {
     uuid id PK
     text name
-    text description
-    date deadline
-    uuid owner_id FK
+    text kind
+    uuid created_by FK
     timestamptz created_at
     timestamptz updated_at
+    timestamptz deleted_at
+  }
+  WORKSPACE_MEMBERS {
+    uuid workspace_id PK,FK
+    uuid user_id PK,FK
+    text role
+    timestamptz joined_at
+  }
+  PROJECTS {
+    uuid id PK
+    uuid workspace_id FK
+    text name
+    text description
+    uuid created_by FK
+    timestamptz created_at
+    timestamptz updated_at
+    timestamptz deleted_at
   }
   PROJECT_MEMBERS {
     uuid project_id PK,FK
@@ -40,43 +56,27 @@ erDiagram
     text role
     timestamptz joined_at
   }
-  PROJECT_INVITATIONS {
-    uuid id PK
-    uuid project_id FK
-    text email
-    text role
-    uuid invited_by FK
-    text token_hash
-    text status
-    timestamptz expires_at
-    uuid accepted_by FK
-    timestamptz accepted_at
-  }
-  PROJECT_FAVORITES {
-    uuid user_id PK,FK
-    uuid project_id PK,FK
-    timestamptz created_at
-  }
   TASKS {
     uuid id PK
     uuid project_id FK
     text title
     text description
-    date start_date
-    date deadline
     text status
-    text color
-    smallint reminder_days
+    text priority
+    date due_date
+    uuid assignee_id FK
     uuid created_by FK
-    uuid assigned_to FK
+    timestamptz created_at
+    timestamptz updated_at
   }
 ```
 
-## Relationship rules
-- A user can own many projects; each project has exactly one owner.
-- A project has many members and a user can join many projects; `project_members` resolves this many-to-many relationship.
-- A project has many tasks. A task belongs to exactly one project.
-- A task's `assigned_to` must be a member of that same project.
-- Favorites are per-user, not shared project settings.
-- Invitations are separate from memberships. A pending invitation does not grant project access.
+## Relationship and access rules
+- A user receives one active Personal Workspace after signup; Team Workspaces can have multiple members.
+- A workspace has Owner/Admin/Member roles.
+- Every project belongs to exactly one workspace.
+- Project creator is its owner/manager; project membership supports Admin and Member.
+- Workspace members can see projects in their workspace; project Admins can manage project-level work.
+- A task belongs to one project. Its assignee must be eligible for that project.
+- Workspace and project deletion use `deleted_at`; client hard-delete is not allowed.
 - `auth.users` is managed by Supabase Auth; `profiles` stores application-facing profile fields.
