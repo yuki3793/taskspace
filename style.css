@@ -134,3 +134,8 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 .celebration-modal{text-align:center;width:min(390px,100%)}.celebration-modal h2{font-size:24px}.celebration-mark{width:64px;height:64px;margin:4px auto 14px;border-radius:50%;display:grid;place-items:center;background:#e6f7ed;color:#178348;font-size:32px;font-weight:700}
 .notification-list{display:flex;flex-direction:column;gap:10px}.notification-item{display:flex;align-items:flex-start;gap:12px;border:1px solid var(--line);border-radius:11px;padding:14px}.notification-item.read{opacity:.65;background:#f8fafc}.notification-item p{margin:4px 0;color:var(--muted)}.notification-item small{color:var(--muted);font-size:11px}.notification-dot{width:9px;height:9px;border-radius:50%;background:#1766cf;margin-top:6px;flex:none}
 @media(max-width:650px){.form-grid,.choice-list{grid-template-columns:1fr}.standard-color-grid{grid-template-columns:repeat(8,24px);gap:7px}.color-swatch{width:23px;height:23px}.dashboard-stats{gap:6px}.dashboard-stats>div{padding:8px}.project-actions{flex-wrap:wrap}}
+
+.personal-task-settings{display:flex;flex-wrap:wrap;gap:12px;margin-top:12px;padding-top:10px;border-top:1px solid #e2e7ee}
+.personal-task-settings label{display:flex;align-items:center;gap:6px;font-size:11px;color:#414956}
+.personal-task-settings input[type=color]{width:32px;height:26px;padding:2px;border:1px solid #cbd2dc;border-radius:6px;background:#fff}
+.personal-task-settings select,.personal-task-settings input[type=time]{border:1px solid #cbd2dc;border-radius:7px;padding:5px;background:#fff;color:#17191d;font:inherit;font-size:11px}
