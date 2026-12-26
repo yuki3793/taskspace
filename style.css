@@ -82,3 +82,34 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
  .project-heading{flex-direction:column;gap:12px}
  .back-home{padding:9px 14px}
 }
+
+/* Project actions: keep the project title independent from right-aligned controls */
+.project-page-head{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:18px}
+.project-heading{min-width:0;display:block}
+.project-title-block{min-width:0}
+.project-title-block .page-title{overflow-wrap:anywhere}
+.project-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap}
+.back-home{order:3}
+.members-modal{width:min(560px,100%)}
+.modal-heading-row{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.icon-close{border:0;background:transparent;font-size:26px;line-height:1;color:#586273;cursor:pointer}
+.demo-notice{background:#fff7e6;border:1px solid #f1d49a;color:#76500c;border-radius:9px;padding:10px 12px;font-size:12px;line-height:1.55;margin:12px 0}
+#inviteMemberForm{display:grid;grid-template-columns:minmax(0,1fr) 130px auto;align-items:end;gap:10px}
+#inviteMemberForm .field{margin:8px 0}
+#inviteMemberForm .btn{white-space:nowrap;height:40px}
+.members-divider{height:1px;background:var(--line);margin:18px 0 13px}
+.members-list-head{display:flex;justify-content:space-between;align-items:center;margin-bottom:8px}
+.members-list-head span{font-size:12px;color:var(--muted)}
+.member-row{display:flex;align-items:center;gap:10px;padding:11px 0;border-bottom:1px solid var(--line);min-width:0}
+.member-avatar{width:34px;height:34px;flex:none;border-radius:50%;display:grid;place-items:center;background:#eaf2ff;color:#1766cf;font-weight:700;font-size:12px}
+.member-info{display:flex;flex-direction:column;min-width:0;flex:1}
+.member-info strong,.member-info small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.member-info small{font-size:11px;color:var(--muted)}
+.member-role,.member-status{font-size:11px;border-radius:20px;padding:4px 8px;white-space:nowrap;background:#eef2f7;color:#394454}
+.member-role.owner{background:#e8f1ff;color:#1554a2}.member-role.admin{background:#f0ebff;color:#5b3c9c}
+.member-status.accepted{background:#e8f7ee;color:#17683a}.member-status.pending{background:#fff4dc;color:#805600}
+.member-remove{border:0;background:transparent;color:#b42332;font-size:11px;cursor:pointer;padding:5px}
+@media(max-width:850px){.project-page-head{grid-template-columns:minmax(0,1fr);align-items:start}.project-actions{justify-content:flex-start}.back-home{order:3}}
+@media(max-width:600px){#inviteMemberForm{grid-template-columns:1fr}.member-row{flex-wrap:wrap}.member-info{min-width:calc(100% - 50px)}.member-role{margin-left:44px}.project-actions{gap:6px}.back-home{margin-left:auto}}
+.member-role-select{border:1px solid #cbd2dc;border-radius:18px;background:#f7f9fc;color:#394454;padding:4px 7px;font-size:11px;max-width:94px}
+@media(max-width:850px){.project-actions{justify-content:flex-end}.back-home{margin-left:0}}
