@@ -61,3 +61,24 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 :focus-visible{outline:3px solid #8ab8f7;outline-offset:2px}
 @media(max-width:850px){.day{min-height:105px}}
 @media(max-width:520px){.day{min-height:85px}.event-segment{height:15px;line-height:14px;font-size:8px;padding:0 3px}.event-segment:not(.start){margin-left:-5px;width:calc(100% + 6px)}}
+
+
+/* Small layout refinements */
+.project-heading{display:flex;align-items:flex-start;gap:18px;min-width:0}
+.back-home{font-size:14px;font-weight:600;padding:11px 17px;white-space:nowrap;border-color:#1766cf;color:#1766cf}
+.back-home:hover{background:#e4efff;color:#124f9f}
+.project-page-head{align-items:center}
+.project-card{transition:background-color .18s ease,border-color .18s ease,transform .18s ease,color .18s ease}
+.project-card:hover{background:#e7f1ff;border-color:#1766cf;transform:translateY(-2px)}
+.project-card:hover h3{color:#124f9f}
+.project-card:hover p,.project-card:hover .card-foot{color:#334b68}
+.project-card:hover .star{color:#1766cf}
+.profile-layout{display:block;max-width:1100px}
+.profile-main{width:100%;display:flex;flex-direction:column;align-items:center}
+.profile-main>.page-head{width:min(650px,100%)}
+.profile-card{width:min(650px,100%);margin:0 auto}
+@media(max-width:650px){
+ .project-page-head{align-items:flex-start;flex-direction:column}
+ .project-heading{flex-direction:column;gap:12px}
+ .back-home{padding:9px 14px}
+}
