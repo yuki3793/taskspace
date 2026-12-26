@@ -11,6 +11,7 @@
 1. Initial schema: profiles, projects, project_members, tasks, helper functions, triggers and RLS.
 2. Column-permission hardening: restricts sensitive field updates.
 3. Workspace architecture: adds workspaces/workspace_members, attaches projects to workspaces, creates a Personal Workspace on new signup, extends access helpers and enforces soft-delete behavior for projects.
+4. Workspace column hardening: restricts project/workspace updates to allowed business fields and soft-delete timestamps; ownership and workspace identity fields are immutable to browser clients.
 
 The active database has zero users and zero project/task records at the time of the latest inspection, so no application records needed backfilling.
 
