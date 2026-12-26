@@ -55,7 +55,7 @@ function bindNav(){
 }
 function taskCard(t,showProject=false){
  const p=projects.find(x=>Number(x.id)===Number(t.projectId));
- return `<div class="todo-item task-side-item"><div class="todo-title-row"><span class="task-color" style="background:${esc(t.color||'#2878e5')}"></span><strong>${esc(t.title)}</strong><button class="mini-icon danger-text" data-delete-task="${t.id}" title="ลบรายการ">×</button></div>${showProject&&p?'<small>'+esc(p.name)+'</small>':''}<small>กำหนดส่ง ${esc(t.deadline||'ไม่ระบุ')}</small><div class="side-task-actions"><button class="text-button" data-open-task="${t.id}">เปิดงาน</button><button class="text-button" data-submit-task="${t.id}">ส่งงาน</button></div></div>`;
+ return `<div class="todo-item task-side-item"><div class="todo-title-row"><span class="task-color" style="background:${esc(taskColor(t))}"></span><strong>${esc(t.title)}</strong><button class="mini-icon danger-text" data-delete-task="${t.id}" title="ลบรายการ">×</button></div>${showProject&&p?'<small>'+esc(p.name)+'</small>':''}<small>กำหนดส่ง ${esc(t.deadline||'ไม่ระบุ')}</small><div class="side-task-actions"><button class="text-button" data-open-task="${t.id}">เปิดงาน</button><button class="text-button" data-submit-task="${t.id}">ส่งงาน</button></div></div>`;
 }
 function bindSideActions(){
  $('[data-delete-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.deleteTask);if(!t||!canEditTask(t)){alert('เฉพาะหัวหน้าคุมงานหรือผู้รับผิดชอบเท่านั้นที่ลบงานได้');return;}if(confirm('ลบรายการนี้ใช่หรือไม่?')){tasks=tasks.filter(x=>x.id!==t.id);save();location.reload();}});
@@ -155,3 +155,4 @@ function renderAuth(type){
 }
 const page=document.body.dataset.page;
 if(page==='home'){renderHome();checkReminders();}else if(page==='project'){renderProject();checkReminders();}else if(page==='notifications')renderNotifications();else if(page==='user')renderUser();else renderAuth(page);
+if(page==='home'||page==='project')setInterval(checkReminders,60000);
