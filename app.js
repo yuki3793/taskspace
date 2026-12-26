@@ -83,22 +83,70 @@ async function persistProjectToSupabase(project,{syncFavorite=true}={}){
 }
 async function syncProjectsWithSupabase(){
  if(!authUser)return;
- const {data:remoteProjects,error}=await taskspaceSupabase.from('projects').select('id').is('deleted_at',null);
- if(error)throw error;
- const remoteIds=new Set((remoteProjects||[]).map(row=>row.id));
- for(const project of projects){
-  if(project.localSeed&&!project.supabaseId)continue;
-  if(!project.supabaseId||remoteIds.has(project.supabaseId)||project.deletedAt)await persistProjectToSupabase(project);
+ // Fetch the remote project list and favorites once instead of issuing
+ // several sequential reads for every local project.
+ const [{data:remoteRows,error:remoteError},{data:favoriteRows,error:favoriteError}]=await Promise.all([
+  taskspaceSupabase.from('projects').select('id,name,description,due_date').is('deleted_at',null).order('created_at'),
+  taskspaceSupabase.from('project_favorites').select('project_id').eq('user_id',authUser.id)
+ ]);
+ if(remoteError)throw remoteError;
+ if(favoriteError)throw favoriteError;
+ const remoteById=new Map((remoteRows||[]).map(row=>[row.id,row]));
+ const favoriteIds=new Set((favoriteRows||[]).map(row=>row.project_id));
+
+ // Create only local projects that have not been synced yet. Resolve the
+ // Personal Workspace once, then create independent projects concurrently.
+ const pending=projects.filter(p=>!p.deletedAt&&!p.supabaseId&&!p.localSeed);
+ if(pending.length){
+  const workspaceId=await getPersonalWorkspaceId();
+  await Promise.all(pending.map(async project=>{
+   const {data,error}=await taskspaceSupabase.rpc('create_project',{
+    _name:project.name,
+    _description:project.desc||null,
+    _due_date:project.deadline||null,
+    _workspace_id:workspaceId
+   });
+   if(error)throw error;
+   const projectId=typeof data==='string'?data:data?.id;
+   if(!projectId)throw new Error('สร้างโปรเจกต์ไม่สำเร็จ: เซิร์ฟเวอร์ไม่ได้ส่งรหัสโปรเจกต์กลับมา');
+   project.supabaseId=projectId;
+   remoteById.set(projectId,{id:projectId,name:project.name,description:project.desc||null,due_date:project.deadline||null});
+  }));
  }
- const {data:latest,error:latestError}=await taskspaceSupabase.from('projects').select('id,name,description,due_date').is('deleted_at',null).order('created_at');
- if(latestError)throw latestError;
- const {data:favorites,error:favError}=await taskspaceSupabase.from('project_favorites').select('project_id').eq('user_id',authUser.id);
- if(favError)throw favError;
- const favoriteIds=new Set((favorites||[]).map(row=>row.project_id));
- for(const row of latest||[]){
+
+ // Preserve local soft-deletion state without rewriting every existing row.
+ const deletedProjects=projects.filter(p=>p.deletedAt&&p.supabaseId&&remoteById.has(p.supabaseId));
+ await Promise.all(deletedProjects.map(async project=>{
+  const {error}=await taskspaceSupabase.from('projects').update({deleted_at:project.deletedAt}).eq('id',project.supabaseId);
+  if(error)throw error;
+  remoteById.delete(project.supabaseId);
+ }));
+
+ // Reconcile favorite state with one initial read; only changed rows are written.
+ const favoriteWrites=[];
+ for(const project of projects){
+  if(!project.supabaseId||!remoteById.has(project.supabaseId))continue;
+  const isFavorite=favoriteIds.has(project.supabaseId);
+  if(project.favorite&&!isFavorite){
+   favoriteWrites.push(taskspaceSupabase.from('project_favorites').insert({project_id:project.supabaseId,user_id:authUser.id}).then(({error})=>{if(error)throw error;}));
+   favoriteIds.add(project.supabaseId);
+  }else if(!project.favorite&&isFavorite){
+   favoriteWrites.push(taskspaceSupabase.from('project_favorites').delete().eq('project_id',project.supabaseId).eq('user_id',authUser.id).then(({error})=>{if(error)throw error;}));
+   favoriteIds.delete(project.supabaseId);
+  }
+ }
+ await Promise.all(favoriteWrites);
+
+ // Merge remote-only projects and refresh favorite flags locally.
+ for(const row of remoteById.values()){
   let local=projects.find(project=>project.supabaseId===row.id);
-  if(!local){local={id:Date.now()+Math.floor(Math.random()*100000),supabaseId:row.id,name:row.name,desc:row.description||'',deadline:row.due_date||'',favorite:favoriteIds.has(row.id)};projects.push(local);ensureOwner(local.id);}
-  else local.favorite=favoriteIds.has(row.id);
+  if(!local){
+   local={id:Date.now()+Math.floor(Math.random()*100000),supabaseId:row.id,name:row.name,desc:row.description||'',deadline:row.due_date||'',favorite:favoriteIds.has(row.id)};
+   projects.push(local);
+   ensureOwner(local.id);
+  }else{
+   local.favorite=favoriteIds.has(row.id);
+  }
  }
  save();
 }
