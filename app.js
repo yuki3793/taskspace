@@ -252,7 +252,7 @@ function renderProject(){
  function renderChoices(container,name,selected=[]){$(container).innerHTML=memberOptions.map(m=>`<label class="choice-item"><input type="checkbox" name="${name}" value="${esc(m.email)}" ${selected.map(x=>x.toLowerCase()).includes(m.email.toLowerCase())?'checked':''}><span>${esc(m.name)} <small>${esc(m.email)}</small></span></label>`).join('')||'<small>เพิ่มสมาชิกโปรเจกต์ก่อน</small>';}
  function renderColorPicker(selected='#2878e5'){
  const recent=recentColors.slice(0,4);$('#colorPicker').innerHTML=`<div class="recent-color-row"><b>ใช้ล่าสุด</b>${recent.map(c=>`<button type="button" class="color-swatch ${c===selected?'selected':''}" data-pick-color="${c}" style="--swatch:${c}" title="${c}"></button>`).join('')||'<small>ยังไม่มี</small>'}</div><div class="standard-color-grid">${palette.map(c=>`<button type="button" class="color-swatch ${c===selected?'selected':''}" data-pick-color="${c}" style="--swatch:${c}" title="${c}"></button>`).join('')}</div><div class="field color-wheel-field"><label>วงล้อสี / สีที่กำหนดเอง</label><input type="color" id="customColor" value="${selected}"></div>`;
- $('[data-pick-color]').forEach(b=>b.onclick=()=>setColor(b.dataset.pickColor));
+ $$('[data-pick-color]').forEach(b=>b.onclick=()=>setColor(b.dataset.pickColor));
  $('#customColor').oninput=e=>setColor(e.target.value);
  }
  function setColor(c){$('#taskForm').elements.color.value=c;$$('[data-pick-color]').forEach(b=>b.classList.toggle('selected',b.dataset.pickColor.toLowerCase()===String(c).toLowerCase()));const pickerColor=$('#customColor');if(pickerColor)pickerColor.value=c;}
@@ -282,10 +282,10 @@ function showDayTasks(date){selectedDay=date;const list=visibleTasks.filter(t=>t
  $$('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(t=>String(t.id)===b.dataset.submitTask)));
  $$('[data-open-edit]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.openEdit);if(t)openEdit(t);});
  $$('[data-progress-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.progressTask);if(!t||!canUpdateProgress(t))return showNotice('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');askNumber('ใส่เปอร์เซ็นต์ความคืบหน้าของงาน',String(progressOf(t)),value=>{const n=Number(value);if(!Number.isInteger(n)||n<0||n>100)return showNotice('กรุณาใส่ตัวเลขตั้งแต่ 0 ถึง 100');t.progressByUser??={};t.progressByUser[currentEmail()]=n;t.status=statusFor(t);save();renderProject();});});
- $('[data-personal-color]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalColor),'color',el.value);renderProject();});
- $('[data-personal-reminder]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalReminder),'days',el.value);renderProject();});
- $('[data-personal-time]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalTime),'time',el.value);save();});
- $('[data-reset-personal-time]').forEach(el=>el.onclick=()=>{const prefs=taskPreferences[currentEmail()]?.[el.dataset.resetPersonalTime];if(prefs)delete prefs.time;save();renderProject();});
+ $$('[data-personal-color]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalColor),'color',el.value);renderProject();});
+ $$('[data-personal-reminder]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalReminder),'days',el.value);renderProject();});
+ $$('[data-personal-time]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalTime),'time',el.value);save();});
+ $$('[data-reset-personal-time]').forEach(el=>el.onclick=()=>{const prefs=taskPreferences[currentEmail()]?.[el.dataset.resetPersonalTime];if(prefs)delete prefs.time;save();renderProject();});
  $('#closeSubmit').onclick=()=>closeModalStep('submitModal');
  const urlTask=new URLSearchParams(location.search).get('task');if(urlTask){const t=projectTasks.find(x=>String(x.id)===urlTask);if(t)openEdit(t);}
 }
