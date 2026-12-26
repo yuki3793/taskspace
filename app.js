@@ -1,116 +1,345 @@
 const $ = (s, root=document) => root.querySelector(s);
 const $$ = (s, root=document) => [...root.querySelectorAll(s)];
-const read = (key, fallback) => { try { return JSON.parse(localStorage.getItem(key)) ?? fallback; } catch { return fallback; } };
-const write = (key, value) => localStorage.setItem(key, JSON.stringify(value));
-const todayISO = () => { const d=new Date(); return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`; };
-let projects = read('ts_projects', [
+let activeStorageScope=sessionStorage.getItem('ts_auth_scope')||'guest';
+const scopedStorageKey=key=>'taskspace:'+activeStorageScope+':'+key;
+const hadStoredProjects=localStorage.getItem(scopedStorageKey('ts_projects'))!==null||(activeStorageScope==='guest'&&localStorage.getItem('ts_projects')!==null);
+const read = (key, fallback) => { try { const scoped=localStorage.getItem(scopedStorageKey(key));const legacy=activeStorageScope==='guest'?localStorage.getItem(key):null;return JSON.parse(scoped??legacy)??fallback; } catch { return fallback; } };
+const write = (key, value) => localStorage.setItem(scopedStorageKey(key), JSON.stringify(value));
+let authUser=null;
+const todayISO = () => { const d=new Date(); return dateISO(d); };
+const dateISO = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+function shiftDate(n){const d=new Date();d.setDate(d.getDate()+n);return dateISO(d);}
+let projects=read('ts_projects',[
  {id:1,name:'Website redesign',desc:'ออกแบบและพัฒนาเว็บไซต์จัดการงาน',deadline:shiftDate(5),favorite:true},
  {id:2,name:'Database assignment',desc:'ออกแบบฐานข้อมูลและเขียน SQL',deadline:shiftDate(2),favorite:false},
  {id:3,name:'Personal study',desc:'รวบรวมงานและหัวข้อที่ต้องทบทวน',deadline:shiftDate(14),favorite:true}
 ]);
-let tasks = read('ts_tasks', [
- {id:1,title:'ส่ง wireframe',date:shiftDate(1),deadline:shiftDate(2),status:'todo',color:'#2878e5',desc:'ตรวจหน้า Home และ Project',projectId:1},
- {id:2,title:'ทบทวน JavaScript',date:shiftDate(0),deadline:shiftDate(3),status:'doing',color:'#17191d',desc:'อ่านเรื่อง array และ object',projectId:1}
+if(!hadStoredProjects)projects.forEach(p=>{if([1,2,3].includes(Number(p.id)))p.localSeed=true;});
+let profile=read('ts_profile',{name:'ผู้ใช้งาน',email:'hello@example.com',photo:''});
+let projectMembers=read('ts_project_members',[]);
+let tasks=read('ts_tasks',[
+ {id:1,title:'ส่ง wireframe',date:shiftDate(1),deadline:shiftDate(2),status:'todo',progress:0,color:'#2878e5',desc:'ตรวจหน้า Home และ โปรเจกต์',projectId:1,assignees:['hello@example.com'],workers:['hello@example.com'],taskManager:'hello@example.com',reminder:'1',progressByUser:{'hello@example.com':0}},
+ {id:2,title:'ทบทวน JavaScript',date:shiftDate(0),deadline:shiftDate(3),status:'doing',progress:35,color:'#16a085',desc:'อ่านเรื่อง array และ object',projectId:1,assignees:['hello@example.com'],workers:['hello@example.com'],taskManager:'hello@example.com',reminder:'none',progressByUser:{'hello@example.com':35}}
 ]);
-// งานเก่าที่สร้างก่อนมี projectId จะถูกย้ายไปยังโปรเจกต์แรกครั้งเดียว
-let migratedTasks = false;
-tasks.forEach(t => { if (t.projectId == null) { t.projectId = projects[0]?.id ?? 0; migratedTasks = true; } });
-if (migratedTasks) write('ts_tasks', tasks);
-let profile = read('ts_profile',{name:'ผู้ใช้งาน',email:'hello@example.com',photo:''});
-let projectMembers = read('ts_project_members', []);
-function shiftDate(n){let d=new Date();d.setDate(d.getDate()+n);return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;}
-function save(){write('ts_projects',projects);write('ts_tasks',tasks);write('ts_profile',profile);write('ts_project_members',projectMembers);}
-function initials(name){return (name||'U').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();}
-function navbar(active){
- const fav=projects.filter(p=>p.favorite);
- return `<nav class="navbar"><a class="brand" href="index.html">task<span>space</span></a><div class="navlinks"><a class="${active==='home'?'active':''}" href="index.html">Home</a>${fav.map(p=>`<a class="${active==='project'&&Number(new URLSearchParams(location.search).get('id'))===p.id?'active':''}" href="project.html?id=${p.id}">${esc(p.name)}</a>`).join('')}</div><div class="nav-user"><button class="avatar" id="userMenuBtn" aria-label="เมนูผู้ใช้">${initials(profile.name)}</button><div class="dropdown" id="userDropdown"><a href="user.html">โปรไฟล์</a><a href="user.html#settings">ตั้งค่า</a><button id="logoutBtn">ล็อกเอาต์</button></div></div></nav>`;
-}
-function esc(s){return String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));}
-function sidePanel(){
- const active=tasks.filter(t=>t.status!=='done').sort((a,b)=>a.deadline.localeCompare(b.deadline));
- return `<aside class="side"><section class="side-section"><div class="side-title">To-do list</div><p class="side-sub">งานที่ยังต้องจัดการ</p><div class="todo-list">${active.length?active.slice(0,7).map(t=>`<div class="todo-item"><label><input class="todo-check" type="checkbox" data-done="${t.id}"><strong>${esc(t.title)}</strong></label><small>กำหนดส่ง ${t.deadline}</small></div>`).join(''):'<div class="empty">ไม่มีงานค้าง</div>'}</div></section><section class="side-section"><div class="side-title">Upcoming deadlines</div><p class="side-sub">กำหนดส่งที่ใกล้เข้ามา</p>${active.filter(t=>daysUntil(t.deadline)<=7).slice(0,5).map(t=>`<div class="todo-item"><strong><span class="dot ${daysUntil(t.deadline)<=2?'danger':'blue'}"></span>${esc(t.title)}</strong><small>${daysUntil(t.deadline)<0?'เลยกำหนดแล้ว':daysUntil(t.deadline)===0?'ครบกำหนดวันนี้':`อีก ${daysUntil(t.deadline)} วัน`}</small></div>`).join('')||'<div class="empty">ยังไม่มี deadline ใกล้ถึง</div>'}</section></aside>`;
-}
-function daysUntil(date){const a=new Date(todayISO()+'T00:00:00'),b=new Date(date+'T00:00:00');return Math.round((b-a)/86400000);}
-function bindNav(){ $('#userMenuBtn')?.addEventListener('click',()=>$('#userDropdown').classList.toggle('open'));$('#logoutBtn')?.addEventListener('click',()=>{location.href='login.html';});$$('[data-done]').forEach(el=>el.addEventListener('change',()=>{const t=tasks.find(x=>x.id===Number(el.dataset.done));if(t)t.status='done';save();location.reload();}));}
-
-// หน้า Home: แสดงโปรเจกต์และจัดการรายการโปรด
-function renderHome(){
- $('#app').innerHTML=navbar('home')+`<div class="layout"><main class="main"><div class="page-head"><div><div class="eyebrow">Workspace overview</div><h1 class="page-title">Projects</h1><p class="sub">รวมโปรเจกต์และงานที่กำลังดำเนินการ</p></div><button class="btn primary" id="addProject">＋ สร้างโปรเจกต์</button></div><div class="project-grid">${projects.map(p=>`<article class="project-card"><div class="card-top"><span class="eyebrow">PROJECT</span><button class="star ${p.favorite?'on':''}" data-fav="${p.id}" title="ปักหมุดใน Navbar">${p.favorite?'★':'☆'}</button></div><a href="project.html?id=${p.id}"><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p></a><div class="card-foot"><span><span class="dot ${daysUntil(p.deadline)<=3?'danger':'blue'}"></span>${daysUntil(p.deadline)<0?'Overdue':daysUntil(p.deadline)<=3?'ใกล้ Deadline':'กำหนดส่ง'} · ${p.deadline}</span><a href="project.html?id=${p.id}">เปิด →</a></div></article>`).join('')}</div></main>${sidePanel()}</div><div class="modal-backdrop" id="projectModal"><form class="modal" id="projectForm"><h2>สร้างโปรเจกต์</h2><p>เพิ่มพื้นที่สำหรับจัดการงานของคุณ</p><div class="field"><label>ชื่อโปรเจกต์</label><input name="name" required maxlength="60" placeholder="เช่น Website redesign"></div><div class="field"><label>คำอธิบาย</label><textarea name="desc" placeholder="โปรเจกต์นี้เกี่ยวกับอะไร"></textarea></div><div class="field"><label>Deadline</label><input name="deadline" type="date" required value="${shiftDate(7)}"></div><div class="form-actions"><button type="button" class="btn" data-close>ยกเลิก</button><button class="btn primary">สร้างโปรเจกต์</button></div></form></div>`;
- bindNav();$$('[data-fav]').forEach(b=>b.addEventListener('click',e=>{e.preventDefault();const p=projects.find(x=>x.id===Number(b.dataset.fav));p.favorite=!p.favorite;save();renderHome();}));
- $('#addProject').onclick=()=>$('#projectModal').classList.add('open');$$('[data-close]').forEach(b=>b.onclick=()=>$('#projectModal').classList.remove('open'));
- $('#projectForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.currentTarget);projects.push({id:Date.now(),name:f.get('name'),desc:f.get('desc'),deadline:f.get('deadline'),favorite:false});save();renderHome();};
-}
+let notifications=read('ts_notifications',[]);
+let taskPreferences=read('ts_task_preferences',{});
+let recentColors=read('ts_recent_colors_'+String(profile.email||'').toLowerCase(),[]);
 let viewDate=new Date();
+let currentTaskId=null,selectedDay=todayISO();
+const palette=['#E53935','#D81B60','#8E24AA','#5E35B1','#3949AB','#1E88E5','#039BE5','#00ACC1','#00897B','#43A047','#7CB342','#C0CA33','#FDD835','#FB8C00','#F4511E','#6D4C41'];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const initials=n=>(n||'U').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
+const currentEmail=()=>String(profile.email||'').toLowerCase();
+const myTaskPrefs=t=>taskPreferences[currentEmail()]?.[t.id]||{};
+const taskColor=t=>myTaskPrefs(t).color||t.color||'#2878e5';
+function setMyTaskPref(taskId,key,value){taskPreferences[currentEmail()]??={};taskPreferences[currentEmail()][taskId]??={};taskPreferences[currentEmail()][taskId][key]=value;write('ts_task_preferences',taskPreferences);}
+const save=()=>{write('ts_projects',projects);write('ts_tasks',tasks);write('ts_profile',profile);write('ts_project_members',projectMembers);write('ts_notifications',notifications);write('ts_recent_colors_'+currentEmail(),recentColors);write('ts_task_preferences',taskPreferences);};
+async function getPersonalWorkspaceId(){
+ const {data,error}=await taskspaceSupabase.from('workspaces').select('id').eq('created_by',authUser.id).eq('kind','personal').is('deleted_at',null).maybeSingle();
+ if(error)throw error;
+ if(!data?.id)throw new Error('ไม่พบ Personal Workspace ของบัญชีนี้');
+ return data.id;
+}
+async function syncProjectFavorite(project){
+ if(!authUser||!project.supabaseId)return;
+ if(project.favorite){
+  const {data,error:readError}=await taskspaceSupabase.from('project_favorites').select('project_id').eq('project_id',project.supabaseId).eq('user_id',authUser.id).maybeSingle();
+  if(readError)throw readError;
+  if(!data){const {error}=await taskspaceSupabase.from('project_favorites').insert({project_id:project.supabaseId,user_id:authUser.id});if(error)throw error;}
+ }else{
+  const {error}=await taskspaceSupabase.from('project_favorites').delete().eq('project_id',project.supabaseId).eq('user_id',authUser.id);
+  if(error)throw error;
+ }
+}
+async function persistProjectToSupabase(project){
+ if(!authUser)return;
+ const workspaceId=await getPersonalWorkspaceId();
+ if(project.supabaseId){
+  const {error}=await taskspaceSupabase.from('projects').update({name:project.name,description:project.desc||null,due_date:project.deadline||null,...(project.deletedAt?{deleted_at:project.deletedAt}:{})}).eq('id',project.supabaseId);
+  if(error)throw error;
+ }else{
+  const {data,error}=await taskspaceSupabase.from('projects').insert({name:project.name,description:project.desc||null,due_date:project.deadline||null,created_by:authUser.id,workspace_id:workspaceId}).select('id').single();
+  if(error)throw error;
+  project.supabaseId=data.id;
+  if(project.deletedAt){const {error:deleteError}=await taskspaceSupabase.from('projects').update({deleted_at:project.deletedAt}).eq('id',data.id);if(deleteError)throw deleteError;}
+ }
+ await syncProjectFavorite(project);
+ save();
+}
+async function syncProjectsWithSupabase(){
+ if(!authUser)return;
+ const {data:remoteProjects,error}=await taskspaceSupabase.from('projects').select('id').is('deleted_at',null);
+ if(error)throw error;
+ const remoteIds=new Set((remoteProjects||[]).map(row=>row.id));
+ for(const project of projects){
+  if(project.localSeed&&!project.supabaseId)continue;
+  if(!project.supabaseId||remoteIds.has(project.supabaseId)||project.deletedAt)await persistProjectToSupabase(project);
+ }
+ const {data:latest,error:latestError}=await taskspaceSupabase.from('projects').select('id,name,description,due_date').is('deleted_at',null).order('created_at');
+ if(latestError)throw latestError;
+ const {data:favorites,error:favError}=await taskspaceSupabase.from('project_favorites').select('project_id').eq('user_id',authUser.id);
+ if(favError)throw favError;
+ const favoriteIds=new Set((favorites||[]).map(row=>row.project_id));
+ for(const row of latest||[]){
+  let local=projects.find(project=>project.supabaseId===row.id);
+  if(!local){local={id:Date.now()+Math.floor(Math.random()*100000),supabaseId:row.id,name:row.name,desc:row.description||'',deadline:row.due_date||'',favorite:favoriteIds.has(row.id)};projects.push(local);ensureOwner(local.id);}
+  else local.favorite=favoriteIds.has(row.id);
+ }
+ save();
+}
 
-// หน้า Project: ปฏิทิน งาน และหน้าต่างสร้าง/แก้ไขงาน
+const daysUntil=date=>Math.round((new Date(date+'T00:00:00')-new Date(todayISO()+'T00:00:00'))/86400000);
+const projectMembersFor=id=>projectMembers.filter(m=>Number(m.projectId)===Number(id)&&m.status!=='removed');
+function ensureOwner(id){
+ if(!projectMembers.some(m=>Number(m.projectId)===Number(id)&&m.role==='owner')){
+  projectMembers.push({id:`owner-${id}`,projectId:id,name:profile.name,email:currentEmail(),role:'owner',status:'accepted'});
+  save();
+ }
+}
+function isProjectManager(id){return projectMembersFor(id).some(m=>m.email.toLowerCase()===currentEmail()&&['owner','admin'].includes(m.role));}
+function isTaskManager(t){return isProjectManager(t.projectId)||(t.taskManager||'').toLowerCase()===currentEmail();}
+function canSeeTask(t){return isProjectManager(t.projectId)||isTaskManager(t)||((t.workers||t.assignees||[]).map(x=>x.toLowerCase()).includes(currentEmail()));}
+function canEditTask(t){return isTaskManager(t);}
+function canUpdateProgress(t){const email=currentEmail();return isTaskManager(t)||(t.assignees||[]).some(x=>String(x).toLowerCase()===email)||(t.workers||[]).some(x=>String(x).toLowerCase()===email);}
+function canSubmitTask(t){if(!t||!canUpdateProgress(t)||statusFor(t)==='done')return false;if(isTaskManager(t)){const people=t.assignees?.length?t.assignees:[currentEmail()];return people.some(email=>Number(t.progressByUser?.[email]??0)<100);}return progressOf(t)<100;}
+function progressOf(t,email=currentEmail()){return Number(t.progressByUser?.[email]??t.progress??0);}
+function overallProgress(t){const people=t.assignees?.length?t.assignees:(t.workers||[]);if(!people.length)return Number(t.progress||0);return Math.round(people.reduce((n,e)=>n+Number(t.progressByUser?.[e]??0),0)/people.length);}
+function statusFor(t){return overallProgress(t)>=100?'done':overallProgress(t)>0?'doing':'todo';}
+function notify(title,body,taskId){notifications.unshift({id:Date.now()+Math.random(),title,body,taskId,userEmail:currentEmail(),createdAt:new Date().toISOString(),read:false});save();}
+function bindBackdropDismiss(){
+ if(document.documentElement.dataset.backdropDismissBound==='true')return;
+ document.documentElement.dataset.backdropDismissBound='true';
+ document.addEventListener('click',event=>{
+  const backdrop=event.target.closest?.('.modal-backdrop.open');
+  if(backdrop&&event.target===backdrop)closeModalStep(backdrop.id);
+ });
+}
+
+function showNotice(message){
+ let host=document.getElementById('appNoticeHost');
+ if(!host){host=document.createElement('div');host.id='appNoticeHost';host.className='app-notice-host';document.body.appendChild(host);}
+ const item=document.createElement('div');item.className='app-notice';item.setAttribute('role','status');item.textContent=String(message);host.appendChild(item);
+ setTimeout(()=>{item.classList.add('hide');setTimeout(()=>item.remove(),220);},3200);
+}
+function showModalStep(nextId,returnId){
+ const next=document.getElementById(nextId);if(!next)return;
+ const active=document.querySelector('.modal-backdrop.open:not(.app-confirm-layer)');
+ const previous=returnId||(active&&active.id!==nextId?active.id:'');
+ document.querySelectorAll('.modal-backdrop.open').forEach(layer=>{if(layer!==next)layer.classList.remove('open');});
+ next.dataset.returnModal=previous;next.classList.add('open');
+}
+function closeModalStep(id,restore=true){
+ const layer=document.getElementById(id);if(!layer)return;
+ const previous=layer.dataset.returnModal;layer.dataset.returnModal='';layer.classList.remove('open');
+ if(restore&&previous){const target=document.getElementById(previous);if(target)target.classList.add('open');}
+}
+function askConfirm(message,onYes){
+ let layer=document.getElementById('appConfirmLayer');
+ if(!layer){layer=document.createElement('div');layer.id='appConfirmLayer';layer.className='modal-backdrop app-confirm-layer';layer.innerHTML='<section class="modal app-confirm-modal" role="dialog" aria-modal="true"><h2>ยืนยันรายการ</h2><p id="appConfirmText"></p><div class="form-actions"><button type="button" class="btn" data-confirm-no>ยกเลิก</button><button type="button" class="btn primary" data-confirm-yes>ยืนยัน</button></div></section>';document.body.appendChild(layer);}
+ layer.querySelector('#appConfirmText').textContent=message;showModalStep('appConfirmLayer');
+ const finish=yes=>{closeModalStep('appConfirmLayer');if(yes&&onYes)onYes();};
+ layer.querySelector('[data-confirm-no]').onclick=()=>finish(false);layer.querySelector('[data-confirm-yes]').onclick=()=>finish(true);
+}
+function askNumber(message,initial,onDone){
+ let layer=document.getElementById('appPromptLayer');
+ if(!layer){layer=document.createElement('div');layer.id='appPromptLayer';layer.className='modal-backdrop app-confirm-layer';layer.innerHTML='<form class="modal app-confirm-modal" id="appPromptForm" role="dialog" aria-modal="true"><h2>อัปเดตความคืบหน้า</h2><p id="appPromptText"></p><div class="field"><label for="appPromptValue">ความคืบหน้า (0–100%)</label><input id="appPromptValue" type="number" min="0" max="100" step="1" required></div><div class="form-actions"><button type="button" class="btn" data-prompt-no>ยกเลิก</button><button class="btn primary">บันทึก</button></div></form>';document.body.appendChild(layer);}
+ const form=layer.querySelector('#appPromptForm');layer.querySelector('#appPromptText').textContent=message;form.elements.appPromptValue.value=initial;showModalStep('appPromptLayer');
+ layer.querySelector('[data-prompt-no]').onclick=()=>closeModalStep('appPromptLayer');
+ form.onsubmit=e=>{e.preventDefault();const n=Number(form.elements.appPromptValue.value);closeModalStep('appPromptLayer');onDone(String(n));};
+}
+
+function navbar(active){
+ const fav=projects.filter(p=>p.favorite&&!p.deletedAt);
+ return `<nav class="navbar"><a class="brand" href="index.html">task<span>space</span></a><div class="navlinks"><a class="${active==='home'?'active':''}" href="index.html">หน้าหลัก</a>${fav.map(p=>`<a class="${active==='project'&&Number(new URLSearchParams(location.search).get('id'))===p.id?'active':''}" href="project.html?id=${p.id}">${esc(p.name)}</a>`).join('')}<a class="${active==='notifications'?'active':''}" href="notifications.html">แจ้งเตือน ${notifications.filter(n=>!n.read&&(!n.userEmail||n.userEmail===currentEmail())).length?'<span class="notification-count">'+notifications.filter(n=>!n.read).length+'</span>':''}</a></div><div class="nav-user"><button class="avatar" id="userMenuBtn" aria-label="เมนูผู้ใช้">${initials(profile.name)}</button><div class="dropdown" id="userDropdown"><a href="user.html">โปรไฟล์</a><a href="user.html#settings">ตั้งค่า</a><button id="logoutBtn">ล็อกเอาต์</button></div></div></nav>`;
+}
+function bindNav(){
+ $('#userMenuBtn')?.addEventListener('click',()=>$('#userDropdown').classList.toggle('open'));
+ $('#logoutBtn')?.addEventListener('click',async()=>{const {error}=await taskspaceSupabase.auth.signOut();if(error){showNotice(error.message);return;}sessionStorage.setItem('ts_auth_scope','guest');location.href='login.html';});
+}
+function taskCard(t,showProject=false){
+ const p=projects.find(x=>Number(x.id)===Number(t.projectId));
+ return `<div class="todo-item task-side-item"><div class="todo-title-row"><span class="task-color" style="background:${esc(taskColor(t))}"></span><strong>${esc(t.title)}</strong><button class="mini-icon danger-text" data-delete-task="${t.id}" title="ลบรายการ">×</button></div>${showProject&&p?'<small>'+esc(p.name)+'</small>':''}<small>กำหนดส่ง ${esc(t.deadline||'ไม่ระบุ')}</small><div class="side-task-actions"><button class="text-button" data-open-task="${t.id}">เปิดงาน</button></div></div>`;
+}
+function bindSideActions(){
+ $$('[data-delete-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.deleteTask);if(!t||!canEditTask(t)){showNotice('คุณไม่มีสิทธิ์ลบงานนี้');return;}askConfirm('ต้องการลบงานนี้ใช่ไหม?',()=>{tasks=tasks.filter(x=>x.id!==t.id);save();location.reload();});});
+ $$('[data-open-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.openTask);if(t)location.href='project.html?id='+t.projectId+'&task='+t.id;});
+ $$('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(x=>String(x.id)===b.dataset.submitTask)));
+}
+function homeSidePanel(){
+ const groups=projects.filter(p=>!p.deletedAt).map(p=>({project:p,items:tasks.filter(t=>Number(t.projectId)===Number(p.id)&&canSeeTask(t)&&statusFor(t)!=='done')})).filter(g=>g.items.length);
+ return `<aside class="side home-side"><section class="side-section"><div class="side-title">รายการที่ต้องทำ</div><p class="side-sub">รายการงานแยกตามโฟลเดอร์โปรเจกต์</p>${groups.length?groups.map(g=>`<details class="project-folder" open><summary><span class="folder-icon">▰</span>${esc(g.project.name)}<span class="folder-count">${g.items.length}</span></summary><div class="folder-tasks">${g.items.map(t=>taskCard(t)).join('')}</div></details>`).join(''):'<div class="empty">ไม่มี To-do ในทุกโปรเจกต์</div>'}</section></aside>`;
+}
+function projectSidePanel(id,projectTasks){
+ const items=projectTasks.filter(t=>canSeeTask(t)&&statusFor(t)!=='done');
+ return `<aside class="side project-side"><section class="side-section"><div class="side-title">รายการที่ต้องทำ</div><p class="side-sub">เฉพาะงานในโปรเจกต์นี้</p><div class="todo-list">${items.length?items.map(t=>taskCard(t)).join(''):'<div class="empty">โปรเจกต์นี้ไม่มี To-do</div>'}</div></section><section class="side-section"><div class="side-title">ใกล้ถึงกำหนดส่ง</div>${items.filter(t=>daysUntil(t.deadline)<=7).slice(0,5).map(t=>`<div class="todo-item"><strong>${esc(t.title)}</strong><small>${daysUntil(t.deadline)<0?'เลยกำหนดแล้ว':daysUntil(t.deadline)===0?'ครบกำหนดวันนี้':`อีก ${daysUntil(t.deadline)} วัน`}</small></div>`).join('')||'<div class="empty">ไม่มี deadline ใกล้ถึง</div>'}</section></aside>`;
+}
+function renderHome(){
+ $('#app').innerHTML=navbar('home')+`<div class="layout"><main class="main"><div class="page-head"><div><div class="eyebrow">ภาพรวมงาน</div><h1 class="page-title">โปรเจกต์</h1><p class="sub">รวมโปรเจกต์และงานที่กำลังดำเนินการ</p></div><button class="btn primary" id="addProject">＋ สร้างโปรเจกต์</button></div><div class="project-grid">${projects.filter(p=>!p.deletedAt).map(p=>{const list=tasks.filter(t=>Number(t.projectId)===Number(p.id));const done=list.filter(t=>statusFor(t)==='done').length;const pct=list.length?Math.round(list.reduce((s,t)=>s+overallProgress(t),0)/list.length):0;return `<article class="project-card"><div class="card-top"><span class="eyebrow">PROJECT</span><button class="star ${p.favorite?'on':''}" data-fav="${p.id}">${p.favorite?'★':'☆'}</button></div><a href="project.html?id=${p.id}"><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p></a><div class="project-mini-progress"><div><span>ความคืบหน้า</span><b>${pct}%</b></div><div class="progress-track"><i style="width:${pct}%"></i></div><small>${done}/${list.length} งานเสร็จ</small></div><div class="card-foot"><span><span class="dot ${daysUntil(p.deadline)<=3?'danger':'blue'}"></span>${daysUntil(p.deadline)<0?'เลยกำหนดส่ง':daysUntil(p.deadline)<=3?'ใกล้ กำหนดส่ง':'กำหนดส่ง'} · ${p.deadline}</span><a href="project.html?id=${p.id}">เปิด →</a>${isProjectManager(p.id)?'<button type="button" class="text-button danger-text" data-delete-project="'+p.id+'">ลบโปรเจกต์</button>':''}</div></article>`;}).join('')}</div></main>${homeSidePanel()}</div><div class="modal-backdrop" id="projectModal"><form class="modal" id="projectForm"><h2>สร้างโปรเจกต์</h2><p>เพิ่มพื้นที่สำหรับจัดการงานของคุณ</p><div class="field"><label>ชื่อโปรเจกต์</label><input name="name" required maxlength="60"></div><div class="field"><label>คำอธิบาย</label><textarea name="desc"></textarea></div><div class="field"><label>กำหนดส่ง</label><input name="deadline" type="date" required value="${shiftDate(7)}"></div><div class="form-actions"><button type="button" class="btn" data-close>ยกเลิก</button><button class="btn primary">สร้างโปรเจกต์</button></div></form></div><div class="modal-backdrop" id="submitModal"><section class="modal celebration-modal"><div class="celebration-mark">✓</div><h2>ยินดีด้วย!</h2><p id="submitMessage">ส่งงานเรียบร้อยแล้ว</p><div class="form-actions"><button class="btn primary" id="closeSubmit">ตกลง</button></div></section></div>`;
+ bindBackdropDismiss(); bindNav();bindSideActions();
+ $('[data-fav]').forEach(b=>b.onclick=async e=>{e.preventDefault();const p=projects.find(x=>x.id===Number(b.dataset.fav));if(!p)return;p.favorite=!p.favorite;save();renderHome();try{await persistProjectToSupabase(p);}catch(error){showNotice('บันทึก Favorite ไป Supabase ไม่สำเร็จ: '+error.message);}});
+ $$('[data-delete-project]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();const p=projects.find(x=>Number(x.id)===Number(b.dataset.deleteProject));if(!p||!isProjectManager(p.id))return showNotice('เฉพาะเจ้าของโปรเจกต์เท่านั้นที่ลบได้');askConfirm('ต้องการลบโปรเจกต์ "'+p.name+'" ใช่ไหม? ข้อมูลจะถูกซ่อนและยังเก็บไว้',async()=>{p.deletedAt=new Date().toISOString();save();renderHome();try{await persistProjectToSupabase(p);}catch(error){showNotice('ซ่อนโปรเจกต์ในเครื่องแล้ว แต่ซิงก์ไป Supabase ไม่สำเร็จ: '+error.message);}});});
+ $('#addProject').onclick=()=>showModalStep('projectModal');
+ $('[data-close]').onclick=()=>closeModalStep('projectModal');
+ $('#projectForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const newProject={id:Date.now(),name:f.get('name'),desc:f.get('desc'),deadline:f.get('deadline'),favorite:false};projects.push(newProject);projectMembers.push({id:'owner-'+newProject.id,projectId:newProject.id,name:profile.name,email:currentEmail(),role:'owner',status:'accepted'});save();renderHome();try{await persistProjectToSupabase(newProject);showNotice('สร้างโปรเจกต์และบันทึกบน Supabase แล้ว');}catch(error){showNotice('เก็บโปรเจกต์ไว้ในเครื่องแล้ว แต่ซิงก์ Supabase ไม่สำเร็จ: '+error.message);}};
+ $('#closeSubmit').onclick=()=>closeModalStep('submitModal',false);
+}
+function progressBar(p){return `<div class="progress-track"><i style="width:${Math.max(0,Math.min(100,p))}%"></i></div>`;}
+function projectDashboard(projectTasks){
+ const visible=projectTasks.filter(canSeeTask),done=visible.filter(t=>statusFor(t)==='done').length,pct=visible.length?Math.round(visible.reduce((s,t)=>s+overallProgress(t),0)/visible.length):0;
+ const byPerson={};visible.forEach(t=>(t.assignees||[]).forEach(email=>{byPerson[email]??={sum:0,count:0};byPerson[email].sum+=Number(t.progressByUser?.[email]??0);byPerson[email].count++;}));
+ return `<section class="dashboard-panel"><div class="dashboard-heading"><div><div class="eyebrow">ภาพรวมโปรเจกต์</div><h2>ภาพรวมความคืบหน้า</h2></div><div class="dashboard-total"><strong>${pct}%</strong><small>ความคืบหน้าเฉลี่ย</small></div></div>${progressBar(pct)}<div class="dashboard-stats"><div><b>${visible.length}</b><small>งานทั้งหมด</small></div><div><b>${done}</b><small>เสร็จแล้ว</small></div><div><b>${visible.length-done}</b><small>กำลังทำ/รอทำ</small></div></div><div class="people-progress"><h3>ความคืบหน้าตามผู้รับผิดชอบ</h3>${Object.entries(byPerson).map(([email,v])=>{const p=projectMembersFor(Number(new URLSearchParams(location.search).get('id'))).find(m=>m.email.toLowerCase()===email);const n=Math.round(v.sum/v.count);return `<div class="person-progress"><div><span>${esc(p?.name||email)}</span><b>${n}%</b></div>${progressBar(n)}</div>`;}).join('')||'<small>ยังไม่มีผู้รับผิดชอบ</small>'}</div></section>`;
+}
 function renderProject(){
  const id=Number(new URLSearchParams(location.search).get('id'))||projects[0]?.id;
- const project=projects.find(p=>p.id===id)||{id:0,name:'Project',desc:'ปฏิทินงานของโปรเจกต์'};
- // แยกงานตามโปรเจกต์ ไม่ใช้รายการงานรวมของทุกโปรเจกต์
+ const project=projects.find(p=>p.id===id&&!p.deletedAt);
+ if(!project){location.href='index.html';return;}
+ ensureOwner(id);
  const projectTasks=tasks.filter(t=>Number(t.projectId)===Number(id));
+ const visibleTasks=projectTasks.filter(canSeeTask);
  const month=viewDate.getMonth(),year=viewDate.getFullYear(),first=new Date(year,month,1),start=(first.getDay()+6)%7,days=new Date(year,month+1,0).getDate(),prevDays=new Date(year,month,0).getDate();
- const dateAt = (i) => { let n,d;if(i<start){n=prevDays-start+i+1;d=new Date(year,month-1,n);}else if(i>=start+days){n=i-start-days+1;d=new Date(year,month+1,n);}else{n=i-start+1;d=new Date(year,month,n);}return {n,d,iso:`${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`,other:i<start||i>=start+days}; };
- const cells=Array.from({length:42},(_,i)=>{
-   const {n,iso,other}=dateAt(i);
-   const dayEvents=projectTasks.filter(t=>t.date<=iso && t.deadline>=iso).sort((a,b)=>a.date.localeCompare(b.date)||a.title.localeCompare(b.title));
-   const visible=dayEvents.slice(0,4);
-   const bars=visible.map(t=>{
-     const isStart=iso===t.date, isEnd=iso===t.deadline;
-     const label=isStart || (i%7===0 && t.date<iso);
-     return `<button type="button" class="event-segment ${isStart?'start':''} ${isEnd?'end':''}" data-edit-task="${t.id}" style="--event-color:${esc(t.color||'#2878e5')}" title="${esc(t.title)}">${label?esc(t.title):'&nbsp;'}</button>`;
-   }).join('');
-   const overflow=dayEvents.length>4?`<div class="event-overflow">+${dayEvents.length-4} งาน</div>`:'';
-   const pop=dayEvents.length?`<div class="event-pop">${dayEvents.map(t=>`<div class="event-pop-item"><b>${esc(t.title)}</b><span>${esc(t.desc||'ไม่มีคำอธิบาย')} · ${t.date} ถึง ${t.deadline}</span></div>`).join('')}</div>`:'';
-   return `<div class="day ${other?'other':''} ${iso===todayISO()?'today':''}" data-date="${iso}"><div class="day-head"><span class="day-num">${n}</span>${dayEvents.length?`<span class="day-count">${dayEvents.length} งาน</span>`:''}</div><div class="day-events">${bars}${overflow}</div>${pop}</div>`;
- }).join('');
- $('#app').innerHTML=navbar('project')+`<div class="layout"><main class="main"><div class="page-head project-page-head"><a class="btn back-home" href="index.html">← กลับหน้า Home</a><div class="project-heading"><div class="project-title-block"><div class="eyebrow">Project calendar</div><h1 class="page-title">${esc(project.name)}</h1><p class="sub">${esc(project.desc)}</p></div></div><div class="project-actions"><button class="btn" id="manageMembers">สมาชิก</button><button class="btn primary" id="newTask">＋ เพิ่มงาน</button></div></div><div class="page-head"><div class="calendar-toolbar"><button class="btn" id="prevMonth">‹</button><div class="month-label">${new Intl.DateTimeFormat('th-TH',{month:'long',year:'numeric'}).format(viewDate)}</div><button class="btn" id="nextMonth">›</button><button class="btn small" id="todayBtn">วันนี้</button></div></div><div class="calendar"><div class="weekdays">${['จันทร์','อังคาร','พุธ','พฤหัส','ศุกร์','เสาร์','อาทิตย์'].map(x=>`<div>${x}</div>`).join('')}</div><div class="calendar-grid">${cells}</div></div><p class="sub calendar-hint">คลิกวันที่เพื่อดูงาน · คลิกงานเพื่อแก้ไข · แถบสีแสดงช่วงวันที่เริ่มถึงวันที่ต้องส่ง</p></main>${sidePanel()}</div>
- <div class="modal-backdrop" id="membersModal"><section class="modal members-modal"><div class="modal-heading-row"><div><h2>สมาชิกโปรเจกต์</h2><p>จัดการรายชื่อและคำเชิญของโปรเจกต์นี้</p></div><button type="button" class="icon-close" id="closeMembers" aria-label="ปิด">×</button></div><div class="demo-notice">โหมดตัวอย่าง: รายชื่อสมาชิกเก็บใน Browser นี้เท่านั้น ยังไม่มีการส่งคำเชิญทางอีเมล</div><form id="inviteMemberForm"><div class="field"><label>อีเมลสมาชิก</label><input type="email" name="email" required placeholder="name@example.com"></div><div class="field"><label>บทบาท</label><select name="role"><option value="member">Member</option><option value="admin">Admin</option></select></div><button class="btn primary" type="submit">＋ เพิ่มคำเชิญ</button></form><div class="members-divider"></div><div class="members-list-head"><strong>รายชื่อสมาชิก</strong><span id="memberCount"></span></div><div id="membersList"></div></section></div>
- <div class="modal-backdrop" id="dayModal"><div class="modal"><h2 id="dayModalTitle">งานในวันนี้</h2><p id="dayModalSubtitle"></p><div id="dayTaskList"></div><div class="form-actions"><button type="button" class="btn" data-close-day>ปิด</button><button type="button" class="btn primary" id="addTaskForDay">＋ เพิ่มงานวันนี้</button></div></div></div>
- <div class="modal-backdrop" id="taskModal"><form class="modal" id="taskForm"><h2 id="taskModalTitle">สร้างงาน</h2><p id="modalDateText">กำหนดวันเริ่มต้นและวันส่งงาน</p><div class="field"><label>ชื่องาน</label><input name="title" required maxlength="80" placeholder="เช่น ส่งรายงาน"></div><div class="field"><label>คำอธิบาย</label><textarea name="desc" placeholder="รายละเอียดของงาน"></textarea></div><div class="field"><label>วันที่เริ่ม</label><input name="date" type="date" required value="${todayISO()}"></div><div class="field"><label>วันที่ต้องส่ง</label><input name="deadline" type="date" required value="${shiftDate(3)}"></div><div class="field"><label>แจ้งเตือน</label><select name="reminder"><option value="none">ไม่แจ้งเตือน</option><option value="1">ก่อนกำหนด 1 วัน</option><option value="3">ก่อนกำหนด 3 วัน</option><option value="7">ก่อนกำหนด 7 วัน</option></select></div><div class="field"><label>สีของงาน</label><div class="color-row"><button type="button" class="color-choice selected" data-color="#2878e5" style="background:#2878e5"></button><button type="button" class="color-choice" data-color="#17191d" style="background:#17191d"></button><button type="button" class="color-choice" data-color="#66758a" style="background:#66758a"></button></div><input type="hidden" name="color" value="#2878e5"></div><div class="form-actions"><button type="button" class="btn danger-outline" id="deleteTask" style="margin-right:auto;display:none">ลบงาน</button><button type="button" class="btn" data-close-task>ยกเลิก</button><button class="btn primary" id="saveTaskBtn">สร้างงาน</button></div></form></div>`;
- bindNav();
- // Members UI is a local prototype; production invitations must be handled by a trusted backend.
- if(!projectMembers.some(m=>Number(m.projectId)===Number(id)&&m.role==='owner')){
-   projectMembers.push({id:`owner-${id}`,projectId:id,name:profile.name,email:profile.email,role:'owner',status:'accepted'});save();
+ const dateAt=i=>{let n,d;if(i<start){n=prevDays-start+i+1;d=new Date(year,month-1,n);}else if(i>=start+days){n=i-start-days+1;d=new Date(year,month+1,n);}else{n=i-start+1;d=new Date(year,month,n);}return {n,iso:dateISO(d),other:i<start||i>=start+days};};
+ const cells=Array.from({length:42},(_,i)=>{const {n,iso,other}=dateAt(i);const events=visibleTasks.filter(t=>t.date<=iso&&t.deadline>=iso);const bars=events.slice(0,4).map(t=>{const a=iso===t.date,b=iso===t.deadline,label=a||(i%7===0&&t.date<iso);return `<button class="event-segment ${a?'start':''} ${b?'end':''}" data-calendar-task="${t.id}" style="--event-color:${esc(taskColor(t))}">${label?esc(t.title):'&nbsp;'}</button>`;}).join('');return `<div class="day ${other?'other':''} ${iso===todayISO()?'today':''}" data-date="${iso}"><div class="day-head"><span class="day-num">${n}</span>${events.length?'<span class="day-count">'+events.length+' งาน</span>':''}</div><div class="day-events">${bars}${events.length>4?'<div class="event-overflow">+'+(events.length-4)+' งาน</div>':''}</div></div>`;}).join('');
+ $('#app').innerHTML=navbar('project')+`<div class="layout"><main class="main"><div class="page-head project-page-head"><a class="btn back-home" href="index.html">← กลับหน้า หน้าหลัก</a><div class="project-heading"><div class="eyebrow">ปฏิทินโปรเจกต์</div><h1 class="page-title">${esc(project.name)}</h1><p class="sub">${esc(project.desc)}</p></div><div class="project-actions"><button class="btn" id="manageMembers">สมาชิก</button><button class="btn primary" id="newTask">＋ เพิ่ม To-do</button></div></div>${projectDashboard(projectTasks)}<div class="page-head"><div class="calendar-toolbar"><button class="btn" id="prevMonth">‹</button><div class="month-label">${new Intl.DateTimeFormat('th-TH',{month:'long',year:'numeric'}).format(viewDate)}</div><button class="btn" id="nextMonth">›</button><button class="btn small" id="todayBtn">วันนี้</button></div></div><div class="calendar"><div class="weekdays">${['จันทร์','อังคาร','พุธ','พฤหัส','ศุกร์','เสาร์','อาทิตย์'].map(x=>'<div>'+x+'</div>').join('')}</div><div class="calendar-grid">${cells}</div></div><p class="sub calendar-hint">คลิกวันที่เพื่อดูงาน · คลิกงานเพื่อแก้ไข · แถบสีแสดงช่วงวันที่</p>${isProjectManager(id)?'<div class="project-bottom-actions"><button class="btn danger-outline" id="deleteProject">ลบโปรเจกต์</button></div>':''}</main>${projectSidePanel(id,projectTasks)}</div>
+ <div class="modal-backdrop" id="membersModal"><section class="modal members-modal"><div class="modal-heading-row"><div><h2>สมาชิกโปรเจกต์</h2><p>หัวหน้าโปรเจกต์สามารถเพิ่มสมาชิกและแต่งตั้งหัวหน้าคุมงาน</p></div><button class="icon-close" id="closeMembers">×</button></div><div class="demo-notice">Prototype: รายชื่อสมาชิกเก็บใน Browser นี้ ยังไม่ได้ส่งคำเชิญจริง</div><form id="inviteMemberForm"><div class="field"><label>ชื่อ</label><input name="name" required></div><div class="field"><label>อีเมล</label><input type="email" name="email" required></div><div class="field"><label>บทบาทในโปรเจกต์</label><select name="role"><option value="member">สมาชิก</option><option value="admin">หัวหน้าคุมงาน</option></select></div><button class="btn primary">＋ เพิ่มสมาชิก</button></form><div class="members-divider"></div><div id="membersList"></div></section></div>
+ <div class="modal-backdrop" id="taskModal"><form class="modal task-modal" id="taskForm"><h2 id="taskModalTitle">สร้างงาน</h2><p id="taskModalSubtitle">กำหนดรายละเอียดและผู้รับผิดชอบ</p><div class="field"><label>ชื่องาน</label><input name="title" required maxlength="100"></div><div class="field"><label>คำอธิบาย</label><textarea name="desc"></textarea></div><div class="form-grid"><div class="field"><label>วันที่เริ่ม</label><input name="date" type="date" required></div><div class="field"><label>วันที่ต้องส่ง</label><input name="deadline" type="date" required></div></div><div class="field"><label>หัวหน้าคุมงาน</label><select name="taskManager"></select></div><div class="field"><label>ผู้รับผิดชอบงาน (ผู้ที่รับผิดชอบการส่งงาน)</label><div id="assigneeChoices" class="choice-list"></div></div><div class="field"><label>คนที่สามารถทำงานนี้ได้</label><div id="workerChoices" class="choice-list"></div><small class="field-help">เฉพาะรายชื่อในกลุ่มนี้เท่านั้นที่เห็นงานนี้ สมาชิกที่ไม่อยู่ในรายชื่อจะไม่เห็นรายละเอียดงาน</small></div><div class="field"><label>แจ้งเตือนเริ่มต้น (ตั้งโดยผู้เพิ่มงาน)</label><select name="reminder"><option value="none">ไม่แจ้งเตือน</option><option value="0">วันครบกำหนด</option><option value="1">ก่อนกำหนด 1 วัน</option><option value="3">ก่อนกำหนด 3 วัน</option><option value="7">ก่อนกำหนด 7 วัน</option></select></div><div class="field"><label>สีเริ่มต้นของงาน</label><div id="colorPicker"></div><input type="hidden" name="color" value="#2878e5"></div><div class="form-actions"><button type="button" class="btn danger-outline" id="deleteTask" style="margin-right:auto">ลบ To-do</button><button type="button" class="btn" data-close-task>กลับ</button><button class="btn primary" id="saveTaskBtn">สร้างงาน</button></div></form></div>
+ <div class="modal-backdrop" id="submitModal"><section class="modal celebration-modal"><div class="celebration-mark">✓</div><h2>ยินดีด้วย!</h2><p id="submitMessage">ส่งงานเรียบร้อยแล้ว</p><div class="form-actions"><button class="btn primary" id="closeSubmit">ตกลง</button></div></section></div>
+ <div class="modal-backdrop" id="dayModal"><section class="modal"><h2 id="dayTitle">งานในวันนี้</h2><div id="dayTasks"></div><div class="form-actions"><button class="btn" id="closeDay">ปิด</button><button class="btn primary" id="addDayTask">＋ เพิ่มงานวันนี้</button></div></section></div><div class="modal-backdrop" id="reminderModal"><section class="modal"><h2 id="reminderTitle">ตั้งเวลาแจ้งเตือน</h2><p>ตั้งค่าเฉพาะบัญชีของคุณ</p><div class="field"><label>แจ้งเตือน</label><select id="reminderDays"><option value="none">ไม่แจ้งเตือน</option><option value="inherit">ใช้ค่าเริ่มต้นจากหัวหน้างาน</option><option value="0">วันครบกำหนด</option><option value="1">ก่อน 1 วัน</option><option value="3">ก่อน 3 วัน</option><option value="7">ก่อน 7 วัน</option></select></div><div class="field"><label>เวลาแจ้งเตือน</label><input type="time" id="reminderClock" value="09:00"></div><div class="form-actions"><button type="button" class="btn" id="closeReminder">กลับ</button><button type="button" class="btn primary" id="saveReminder">บันทึก</button></div></section></div>`;
+ bindBackdropDismiss(); bindNav();bindSideActions();
+ const managerSelect=$('#taskForm').elements.taskManager;managerSelect.innerHTML=projectMembersFor(id).map(m=>'<option value="'+esc(m.email)+'">'+esc(m.name)+' · '+esc(m.email)+'</option>').join('');
+ const renderMembers=()=>{const list=projectMembersFor(id);$('#membersList').innerHTML=list.map(m=>`<div class="member-row"><div class="member-avatar">${initials(m.name)}</div><div class="member-info"><strong>${esc(m.name)}</strong><small>${esc(m.email)}</small></div><span class="member-role">${m.role==='owner'?'หัวหน้าโปรเจกต์':m.role==='admin'?'หัวหน้าคุมงาน':'สมาชิก'}</span>${m.role!=='owner'?'<button class="member-remove" data-remove-member="'+esc(m.id)+'">นำออก</button>':''}</div>`).join('');$$('[data-remove-member]').forEach(b=>b.onclick=()=>{if(!isProjectManager(id)){showNotice('เฉพาะหัวหน้าโปรเจกต์เท่านั้น');return;}projectMembers=projectMembers.filter(m=>String(m.id)!==b.dataset.removeMember);save();renderMembers();});};
+ $('#deleteProject')?.addEventListener('click',()=>{if(!isProjectManager(id))return showNotice('เฉพาะเจ้าของโปรเจกต์เท่านั้นที่ลบได้');askConfirm('ต้องการลบโปรเจกต์ "'+project.name+'" ใช่ไหม? ข้อมูลจะถูกซ่อนและยังเก็บไว้',async()=>{project.deletedAt=new Date().toISOString();save();try{await persistProjectToSupabase(project);}catch(error){showNotice('ซ่อนโปรเจกต์ในเครื่องแล้ว แต่ซิงก์ไป Supabase ไม่สำเร็จ: '+error.message);}location.href='index.html';});});
+ $('#manageMembers').onclick=()=>{showModalStep('membersModal');renderMembers();};
+ $('#closeMembers').onclick=()=>closeModalStep('membersModal');
+ $('#inviteMemberForm').onsubmit=e=>{e.preventDefault();if(!isProjectManager(id)){showNotice('เฉพาะหัวหน้าโปรเจกต์เท่านั้น');return;}const f=new FormData(e.currentTarget),email=String(f.get('email')).trim().toLowerCase();if(projectMembersFor(id).some(m=>m.email.toLowerCase()===email)){showNotice('อีเมลนี้เป็นสมาชิกแล้ว');return;}projectMembers.push({id:'member-'+Date.now(),projectId:id,name:f.get('name'),email,role:f.get('role'),status:'accepted'});save();e.currentTarget.reset();renderMembers();};
+ $('#prevMonth').onclick=()=>{viewDate=new Date(year,month-1,1);renderProject();};$('#nextMonth').onclick=()=>{viewDate=new Date(year,month+1,1);renderProject();};$('#todayBtn').onclick=()=>{viewDate=new Date();renderProject();};
+ const memberOptions=projectMembersFor(id);
+ function renderChoices(container,name,selected=[]){$(container).innerHTML=memberOptions.map(m=>`<label class="choice-item"><input type="checkbox" name="${name}" value="${esc(m.email)}" ${selected.map(x=>x.toLowerCase()).includes(m.email.toLowerCase())?'checked':''}><span>${esc(m.name)} <small>${esc(m.email)}</small></span></label>`).join('')||'<small>เพิ่มสมาชิกโปรเจกต์ก่อน</small>';}
+ function renderColorPicker(selected='#2878e5'){
+ const recent=recentColors.slice(0,4);$('#colorPicker').innerHTML=`<div class="recent-color-row"><b>ใช้ล่าสุด</b>${recent.map(c=>`<button type="button" class="color-swatch ${c===selected?'selected':''}" data-pick-color="${c}" style="--swatch:${c}" title="${c}"></button>`).join('')||'<small>ยังไม่มี</small>'}</div><div class="standard-color-grid">${palette.map(c=>`<button type="button" class="color-swatch ${c===selected?'selected':''}" data-pick-color="${c}" style="--swatch:${c}" title="${c}"></button>`).join('')}</div><div class="field color-wheel-field"><label>วงล้อสี / สีที่กำหนดเอง</label><input type="color" id="customColor" value="${selected}"></div>`;
+ $$('[data-pick-color]').forEach(b=>b.onclick=()=>setColor(b.dataset.pickColor));
+ $('#customColor').oninput=e=>setColor(e.target.value);
  }
- const renderMembers=()=>{
-   const list=projectMembers.filter(m=>Number(m.projectId)===Number(id));
-   $('#memberCount').textContent=`${list.length} คน`;
-   $('#membersList').innerHTML=list.length?list.map(m=>`<div class="member-row"><div class="member-avatar">${initials(m.name||m.email)}</div><div class="member-info"><strong>${esc(m.name||m.email)}</strong><small>${esc(m.email)}</small></div>${m.role==='owner'?'<span class="member-role owner">Owner</span>':`<select class="member-role-select" data-member-role="${esc(m.id)}" aria-label="เปลี่ยนบทบาท"><option value="member" ${m.role==='member'?'selected':''}>Member</option><option value="admin" ${m.role==='admin'?'selected':''}>Admin</option></select>`}<span class="member-status ${m.status}">${m.status==='accepted'?'เข้าร่วมแล้ว':'รอตอบรับ'}</span>${m.role!=='owner'?`<button type="button" class="member-remove" data-remove-member="${esc(m.id)}" aria-label="นำสมาชิกออก">นำออก</button>`:''}</div>`).join(''):'<div class="empty">ยังไม่มีสมาชิก</div>';
-   $$('[data-member-role]').forEach(select=>select.onchange=()=>{const target=projectMembers.find(m=>String(m.id)===select.dataset.memberRole);if(target&&target.role!=='owner'){target.role=select.value;save();renderMembers();}});
-   $$('[data-remove-member]').forEach(btn=>btn.onclick=()=>{const target=projectMembers.find(m=>String(m.id)===btn.dataset.removeMember);if(target&&confirm(`นำ ${target.email} ออกจากโปรเจกต์?`)){projectMembers=projectMembers.filter(m=>String(m.id)!==btn.dataset.removeMember);save();renderMembers();}});
- };
- $('#manageMembers').onclick=()=>{$('#membersModal').classList.add('open');renderMembers();};
- $('#closeMembers').onclick=()=>$('#membersModal').classList.remove('open');
- $('#inviteMemberForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.currentTarget),email=String(f.get('email')).trim().toLowerCase();if(projectMembers.some(m=>Number(m.projectId)===Number(id)&&m.email.toLowerCase()===email)){alert('อีเมลนี้อยู่ในรายชื่อหรือมีคำเชิญแล้ว');return;}projectMembers.push({id:`invite-${Date.now()}`,projectId:id,name:email.split('@')[0],email,role:f.get('role'),status:'pending'});save();e.currentTarget.reset();renderMembers();};
- $('#prevMonth').onclick=()=>{viewDate=new Date(year,month-1,1);renderProject();};
- $('#nextMonth').onclick=()=>{viewDate=new Date(year,month+1,1);renderProject();};
- $('#todayBtn').onclick=()=>{viewDate=new Date();renderProject();};
- let editingTaskId=null, selectedDay=todayISO();
- const openCreate=(date)=>{editingTaskId=null;selectedDay=date;const form=$('#taskForm');form.reset();form.elements.date.value=date;form.elements.deadline.value=date;form.elements.color.value='#2878e5';$$('.color-choice').forEach((b,i)=>b.classList.toggle('selected',i===0));$('#taskModalTitle').textContent='สร้างงาน';$('#modalDateText').textContent='วันที่เริ่มต้น: '+date;$('#saveTaskBtn').textContent='สร้างงาน';$('#deleteTask').style.display='none';$('#taskModal').classList.add('open');};
- const openEdit=(task)=>{editingTaskId=task.id;const form=$('#taskForm');form.elements.title.value=task.title;form.elements.desc.value=task.desc||'';form.elements.date.value=task.date;form.elements.deadline.value=task.deadline;form.elements.reminder.value=task.reminder||'none';form.elements.color.value=task.color||'#2878e5';$$('.color-choice').forEach(b=>b.classList.toggle('selected',b.dataset.color===form.elements.color.value));$('#taskModalTitle').textContent='แก้ไขงาน';$('#modalDateText').textContent='แก้ไขรายละเอียดและช่วงเวลาของงาน';$('#saveTaskBtn').textContent='บันทึก';$('#deleteTask').style.display='inline-block';$('#taskModal').classList.add('open');};
- const showDay=(date)=>{selectedDay=date;const dayTasks=projectTasks.filter(t=>t.date<=date&&t.deadline>=date);if(dayTasks.length===1){openEdit(dayTasks[0]);return;}$('#dayModalTitle').textContent='งานวันที่ '+date;$('#dayModalSubtitle').textContent=dayTasks.length?`พบ ${dayTasks.length} งานในวันนี้ เลือกงานเพื่อแก้ไข`:'วันนี้ยังไม่มีงาน';$('#dayTaskList').innerHTML=dayTasks.length?dayTasks.map(t=>`<button type="button" class="day-task-choice" data-pick-task="${t.id}"><span class="task-color" style="background:${esc(t.color||'#2878e5')}"></span><span><b>${esc(t.title)}</b><small>${t.date} ถึง ${t.deadline} · ${esc(t.desc||'ไม่มีคำอธิบาย')}</small></span><span>แก้ไข →</span></button>`).join(''):'<div class="empty">ไม่มีงานในวันนี้</div>';$('#dayModal').classList.add('open');$$('[data-pick-task]').forEach(b=>b.onclick=()=>{const t=projectTasks.find(x=>x.id===Number(b.dataset.pickTask));if(t){$('#dayModal').classList.remove('open');openEdit(t);}});};
- $('#newTask').onclick=()=>openCreate(todayISO());
- $$('.day').forEach(d=>d.addEventListener('click',e=>{if(e.target.closest('[data-edit-task]'))return;showDay(d.dataset.date);}));
- $$('[data-edit-task]').forEach(b=>b.addEventListener('click',e=>{e.stopPropagation();const t=projectTasks.find(x=>x.id===Number(b.dataset.editTask));if(t)openEdit(t);}));
- $$('[data-close-day]').forEach(b=>b.onclick=()=>$('#dayModal').classList.remove('open'));
- $('#addTaskForDay').onclick=()=>{$('#dayModal').classList.remove('open');openCreate(selectedDay);};
- $$('[data-close-task]').forEach(b=>b.onclick=()=>$('#taskModal').classList.remove('open'));
- $$('.color-choice').forEach(b=>b.onclick=()=>{$$('.color-choice').forEach(x=>x.classList.remove('selected'));b.classList.add('selected');$('#taskForm').elements.color.value=b.dataset.color;});
- $('#taskForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(f.get('deadline')<f.get('date')){alert('วันที่ต้องส่งต้องไม่ก่อนวันที่เริ่ม');return;}const data={title:f.get('title'),desc:f.get('desc'),date:f.get('date'),deadline:f.get('deadline'),status:'todo',color:f.get('color'),reminder:f.get('reminder'),projectId:id};if(editingTaskId){const t=tasks.find(x=>x.id===editingTaskId);Object.assign(t,data);}else{tasks.push({id:Date.now(),...data});}save();renderProject();};
- $('#deleteTask').onclick=()=>{if(editingTaskId&&confirm('ต้องการลบงานนี้ใช่หรือไม่?')){tasks=tasks.filter(t=>t.id!==editingTaskId);save();renderProject();}};
+ function setColor(c){$('#taskForm').elements.color.value=c;$('[data-pick-color]').forEach(b=>b.classList.toggle('selected',b.dataset.pickColor.toLowerCase()===String(c).toLowerCase()));const pickerColor=$('#customColor');if(pickerColor)pickerColor.value=c;}
+ let editingTask=null;
+ function openCreate(date=todayISO()){editingTask=null;$('#taskForm').reset();$$('#taskForm .field').forEach(field=>field.style.display='');$('#taskForm .form-grid').style.display='';if($('#personalEditTimeField'))$('#personalEditTimeField').style.display='none';const f=$('#taskForm').elements;f.date.value=date;f.deadline.value=date;f.reminder.value='1';f.taskManager.value=currentEmail();f.color.value='#2878e5';$('#taskModalTitle').textContent='สร้างงาน';$('#taskModalSubtitle').textContent='กำหนดรายละเอียด ผู้รับผิดชอบ และผู้ที่สามารถทำงานได้';$('#saveTaskBtn').textContent='สร้างงาน';$('#deleteTask').style.display='none';renderChoices('#assigneeChoices','assignees',[currentEmail()]);renderChoices('#workerChoices','workers',[currentEmail()]);renderColorPicker();if(document.getElementById('dayModal')?.classList.contains('open'))showModalStep('taskModal','dayModal');else showModalStep('taskModal');}
+ function openEdit(t){if(!canSeeTask(t)){showNotice('คุณไม่มีสิทธิ์แก้ไขงานนี้');return;}const manager=isTaskManager(t);editingTask=t;const f=$('#taskForm').elements;f.title.value=t.title;f.desc.value=t.desc||'';f.date.value=t.date;f.deadline.value=t.deadline;f.taskManager.value=t.taskManager||currentEmail();f.reminder.value=t.reminder||'none';f.color.value=t.color||'#2878e5';$('#taskModalTitle').textContent='แก้ไขงาน';$('#taskModalSubtitle').textContent=manager?'แก้ไขรายละเอียดงานได้ทั้งหมด':'แก้ไขได้เฉพาะสีและเวลาแจ้งเตือนของคุณ';$('#saveTaskBtn').textContent='บันทึก';$('#deleteTask').style.display=manager?'inline-block':'none';renderChoices('#assigneeChoices','assignees',t.assignees||[]);renderChoices('#workerChoices','workers',t.workers||t.assignees||[]);renderColorPicker(f.color.value);let personalTime=$('#personalEditTime');if(!personalTime){const field=document.createElement('div');field.className='field';field.id='personalEditTimeField';field.innerHTML='<label for="personalEditTime">เวลาแจ้งเตือน</label><input type="time" id="personalEditTime" value="09:00">';$('#colorPicker').closest('.field').after(field);personalTime=$('#personalEditTime');}personalTime.value=myTaskPrefs(t).time||'09:00';$$('#taskForm .field').forEach(field=>field.style.display=manager?'':'none');$('#colorPicker').closest('.field').style.display='';$('#personalEditTimeField').style.display=manager?'none':'';$('#taskForm .form-grid').style.display=manager?'':'none';$('#deleteTask').style.display=manager?'inline-block':'none';if(document.getElementById('dayModal')?.classList.contains('open'))showModalStep('taskModal','dayModal');else showModalStep('taskModal');}
+ $('#newTask').onclick=()=>{if(!isProjectManager(id)){showNotice('เฉพาะหัวหน้าโปรเจกต์เท่านั้นที่เพิ่มงานได้');return;}openCreate();};
+ function bindDayTaskActions(){
+ $$('[data-progress-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.progressTask);if(!t||!canUpdateProgress(t))return showNotice('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');askNumber('ใส่เปอร์เซ็นต์ความคืบหน้าของงาน',String(progressOf(t)),value=>{const n=Number(value);if(!Number.isInteger(n)||n<0||n>100)return showNotice('กรุณาใส่ตัวเลขตั้งแต่ 0 ถึง 100');t.progressByUser??={};t.progressByUser[currentEmail()]=n;t.status=statusFor(t);save();showDayTasks(selectedDay);});});
+ $$('[data-open-edit]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.openEdit);if(t)openEdit(t);});
+ $$('[data-open-reminder]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.openReminder);if(!t)return;const pref=myTaskPrefs(t),project=projects.find(p=>Number(p.id)===Number(t.projectId));$('#reminderTitle').textContent='ตั้งเวลาแจ้งเตือน: '+t.title;$('#reminderDays').value=pref.days??'inherit';$('#reminderClock').value=pref.time||project?.reminderTime||'09:00';$('#reminderModal').dataset.taskId=String(t.id);showModalStep('reminderModal','dayModal');});
+ $$('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(x=>String(x.id)===b.dataset.submitTask)));
+ $('[data-personal-color]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalColor),'color',el.value);showDayTasks(selectedDay);});
+ $('[data-personal-reminder]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalReminder),'days',el.value);});
+ $('[data-personal-time]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalTime),'time',el.value);});
+ $('[data-reset-personal-time]').forEach(el=>el.onclick=()=>{const prefs=taskPreferences[currentEmail()]?.[el.dataset.resetPersonalTime];if(prefs)delete prefs.time;save();showDayTasks(selectedDay);});
+ $('#saveReminder').onclick=()=>{const t=tasks.find(x=>String(x.id)===$('#reminderModal').dataset.taskId);if(!t)return;setMyTaskPref(t.id,'days',$('#reminderDays').value);setMyTaskPref(t.id,'time',$('#reminderClock').value||'09:00');closeModalStep('reminderModal');showNotice('บันทึกเวลาแจ้งเตือนแล้ว');};
 }
-
-// หน้า User: แก้ไขข้อมูลโปรไฟล์
+function showDayTasks(date){selectedDay=date;const list=visibleTasks.filter(t=>t.date<=selectedDay&&t.deadline>=selectedDay);$('#dayTitle').textContent='งานวันที่ '+selectedDay;$('#dayTasks').innerHTML=list.map(t=>taskDetailCard(t)).join('')||'<div class="empty">ไม่มีงานในวันนี้</div>';showModalStep('dayModal');bindDayTaskActions();}
+  $$('.day').forEach(d=>d.onclick=e=>{if(e.target.closest('[data-calendar-task]'))return;showDayTasks(d.dataset.date);});
+  $$('[data-calendar-task]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();const day=b.closest('.day');if(day)showDayTasks(day.dataset.date);});
+  $('#closeDay').onclick=()=>closeModalStep('dayModal',false);$('#closeReminder').onclick=()=>closeModalStep('reminderModal');$('#addDayTask').onclick=()=>{if(!isProjectManager(id))return showNotice('เฉพาะหัวหน้าโปรเจกต์เท่านั้น');openCreate(selectedDay);};
+ $$('[data-close-task]').forEach(b=>b.onclick=()=>closeModalStep('taskModal'));
+ $('#taskForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.currentTarget),v=$('#taskForm').elements;if(editingTask&&!isTaskManager(editingTask)){if(!canSeeTask(editingTask))return showNotice('คุณไม่มีสิทธิ์แก้ไขงานนี้');setMyTaskPref(editingTask.id,'color',v.color.value);setMyTaskPref(editingTask.id,'time',$('#personalEditTime')?.value||'09:00');save();const returnToDay=$('#taskModal').dataset.returnModal==='dayModal';closeModalStep('taskModal',false);renderProject();if(returnToDay)document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();showNotice('บันทึกสีและเวลาแจ้งเตือนส่วนตัวแล้ว');return;}if(f.get('deadline')<f.get('date'))return showNotice('วันที่ส่งต้องไม่ก่อนวันที่เริ่ม');const assignees=[...$$('input[name="assignees"]:checked')].map(x=>x.value),workers=[...$$('input[name="workers"]:checked')].map(x=>x.value);if(!assignees.length)return showNotice('เลือกผู้รับผิดชอบอย่างน้อย 1 คน');if(!workers.length)return showNotice('เลือกผู้ที่สามารถทำงานได้อย่างน้อย 1 คน');if(assignees.some(a=>!workers.includes(a)))return showNotice('ผู้รับผิดชอบต้องอยู่ในรายชื่อคนที่ทำงานนี้ได้');if(editingTask&&!isTaskManager(editingTask))return showNotice('คุณไม่มีสิทธิ์แก้ไขข้อมูลงานนี้');
+ const data={title:f.get('title'),desc:f.get('desc'),date:f.get('date'),deadline:f.get('deadline'),taskManager:f.get('taskManager'),assignees,workers,reminder:f.get('reminder'),color:f.get('color'),projectId:id};if(editingTask){if(!isTaskManager(editingTask)){data.taskManager=editingTask.taskManager;data.assignees=editingTask.assignees;data.workers=editingTask.workers;data.reminder=editingTask.reminder;}Object.assign(editingTask,data);}else tasks.push({id:Date.now(),...data,status:'todo',progress:0,progressByUser:Object.fromEntries(assignees.map(a=>[a,0]))});recentColors=[data.color,...recentColors.filter(c=>c!==data.color)].slice(0,4);save();const returnToDay=$('#taskModal').dataset.returnModal==='dayModal';closeModalStep('taskModal',false);renderProject();if(returnToDay)document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();};
+ $('#deleteTask').onclick=()=>{if(editingTask&&canEditTask(editingTask))askConfirm('ต้องการลบงานนี้ใช่ไหม?',()=>{tasks=tasks.filter(t=>t.id!==editingTask.id);save();renderProject();});};
+ $$('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(t=>String(t.id)===b.dataset.submitTask)));
+ $$('[data-open-edit]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.openEdit);if(t)openEdit(t);});
+ $$('[data-progress-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.progressTask);if(!t||!canUpdateProgress(t))return showNotice('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');askNumber('ใส่เปอร์เซ็นต์ความคืบหน้าของงาน',String(progressOf(t)),value=>{const n=Number(value);if(!Number.isInteger(n)||n<0||n>100)return showNotice('กรุณาใส่ตัวเลขตั้งแต่ 0 ถึง 100');t.progressByUser??={};t.progressByUser[currentEmail()]=n;t.status=statusFor(t);save();renderProject();});});
+ $$('[data-personal-color]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalColor),'color',el.value);renderProject();});
+ $$('[data-personal-reminder]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalReminder),'days',el.value);renderProject();});
+ $$('[data-personal-time]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalTime),'time',el.value);save();});
+ $$('[data-reset-personal-time]').forEach(el=>el.onclick=()=>{const prefs=taskPreferences[currentEmail()]?.[el.dataset.resetPersonalTime];if(prefs)delete prefs.time;save();renderProject();});
+ $('#closeSubmit').onclick=()=>closeModalStep('submitModal');
+ const urlTask=new URLSearchParams(location.search).get('task');if(urlTask){const t=projectTasks.find(x=>String(x.id)===urlTask);if(t)openEdit(t);}
+}
+function taskDetailCard(t){
+ const pct=overallProgress(t),people=t.assignees||[],prefs=myTaskPrefs(t);
+ return `<article class="task-detail-card"><div class="task-detail-top"><span class="task-color" style="background:${esc(taskColor(t))}"></span><div class="task-detail-title"><b>${esc(t.title)}</b><small>${esc(t.date)} – ${esc(t.deadline)} · ${people.length} ผู้รับผิดชอบ</small></div><span class="task-percent">${pct}%</span></div><div class="task-progress-row">${progressBar(pct)}${canSubmitTask(t)?'<button class="btn small primary" data-submit-task="'+t.id+'">ส่งงาน</button>':''}</div><div class="task-people">${people.map(e=>`<span>${esc(projectMembers.find(m=>m.email.toLowerCase()===e.toLowerCase())?.name||e)}: ${Number(t.progressByUser?.[e]??0)}%</span>`).join('')}</div><div class="task-detail-actions">${canUpdateProgress(t)?'<button class="text-button" data-progress-task="'+t.id+'">อัปเดตความคืบหน้า</button>':''}${canSeeTask(t)?'<button class="text-button" data-open-edit="'+t.id+'">แก้ไข</button>':''}</div></article>`;
+}
+function submitTask(t){if(!t)return;if(!canSubmitTask(t)){showNotice(statusFor(t)==='done'||progressOf(t)>=100?'งานนี้ถูกส่งเรียบร้อยแล้ว':'คุณไม่มีสิทธิ์ส่งงานนี้');return;}t.progressByUser??={};(t.assignees||[currentEmail()]).forEach(e=>{if(e.toLowerCase()===currentEmail()||isTaskManager(t))t.progressByUser[e]=100;});if((t.assignees||[]).length===1)t.progress=100;t.status=statusFor(t);save();notify('ส่งงานแล้ว',`ส่งงาน "${t.title}" เรียบร้อย`,t.id);if(document.body.dataset.page==='project')renderProject();else renderHome();$('#submitMessage').textContent='ส่งงาน "'+t.title+'" เรียบร้อยแล้ว';showModalStep('submitModal');}
+function renderNotifications(){
+ $('#app').innerHTML=navbar('notifications')+`<div class="layout"><main class="main"><div class="page-head"><div><div class="eyebrow">กิจกรรม</div><h1 class="page-title">การแจ้งเตือน</h1><p class="sub">การอัปเดตและกำหนดส่งงานของคุณ</p></div><div class="notification-actions"><button class="btn" id="enableBrowserNotifications">แจ้งเตือนในเว็บนี้</button><button class="btn" id="readAll">อ่านทั้งหมด</button></div></div><div class="notification-list">${notifications.filter(n=>!n.userEmail||n.userEmail===currentEmail()).map(n=>`<article class="notification-item ${n.read?'read':''}"><span class="notification-dot"></span><div><b>${esc(n.title)}</b><p>${esc(n.body)}</p><small>${new Date(n.createdAt).toLocaleString('th-TH')}</small></div>${n.taskId?'<button class="text-button" data-go-task="'+n.taskId+'">เปิดงาน</button>':''}</article>`).join('')||'<div class="empty">ยังไม่มีการแจ้งเตือน</div>'}</div></main></div>`;
+ bindNav();$('#enableBrowserNotifications').onclick=()=>showNotice('การแจ้งเตือนจะแสดงภายใน Taskspace');$('#readAll').onclick=()=>{notifications.filter(n=>!n.userEmail||n.userEmail===currentEmail()).forEach(n=>n.read=true);save();renderNotifications();};$$('[data-go-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.goTask);if(t)location.href='project.html?id='+t.projectId+'&task='+t.id;});
+}
+function checkReminders(){
+ const now=new Date(),today=todayISO();tasks.forEach(t=>{if(!canSeeTask(t)||statusFor(t)==='done')return;const pref=myTaskPrefs(t);const configured=pref.days==='none'?'NaN':(pref.days==='inherit'||pref.days==null?t.reminder:pref.days);const days=Number(configured);if(!Number.isFinite(days))return;const target=new Date(t.deadline+'T00:00:00');target.setDate(target.getDate()-days);if(dateISO(target)!==today)return;const project=projects.find(p=>Number(p.id)===Number(t.projectId));const clock=pref.time||project?.reminderTime||'09:00',parts=clock.split(':').map(Number);if(now.getHours()*60+now.getMinutes()<parts[0]*60+parts[1])return;const key='reminder-'+t.id+'-'+currentEmail()+'-'+today;if(read(key,false))return;write(key,true);notify('ใกล้ถึงกำหนดส่ง',`งาน "${t.title}" ครบกำหนด ${t.deadline}`,t.id);});
+}
 function renderUser(){
- $('#app').innerHTML=navbar('user')+`<div class="layout profile-layout"><main class="main profile-main"><div class="page-head"><div><div class="eyebrow">Account</div><h1 class="page-title">โปรไฟล์</h1><p class="sub">จัดการข้อมูลบัญชีของคุณ</p></div></div><form class="profile-card" id="profileForm"><div class="profile-top"><div class="big-avatar">${initials(profile.name)}</div><div><h2 style="margin:0">${esc(profile.name)}</h2><p class="sub">${esc(profile.email)}</p></div></div><div class="field"><label>ชื่อ</label><input name="name" required value="${esc(profile.name)}"></div><div class="field"><label>อีเมล</label><input name="email" type="email" required value="${esc(profile.email)}"></div><div class="field"><label>รูปโปรไฟล์ (URL)</label><input name="photo" type="url" value="${esc(profile.photo)}" placeholder="https://..."></div><button class="btn primary">บันทึกการเปลี่ยนแปลง</button></form></main></div>`;
- bindNav();$('#profileForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.currentTarget);profile={name:f.get('name'),email:f.get('email'),photo:f.get('photo')};save();renderUser();};
+ $('#app').innerHTML=navbar('user')+'<div class="layout profile-layout"><main class="main profile-main"><div class="page-head"><div><div class="eyebrow">บัญชีผู้ใช้</div><h1 class="page-title">โปรไฟล์</h1></div></div><form class="profile-card" id="profileForm"><div class="profile-top"><div class="big-avatar">'+initials(profile.name)+'</div><div><h2>'+esc(profile.name)+'</h2><p class="sub">'+esc(profile.email)+'</p></div></div><div class="field"><label>ชื่อ</label><input name="name" required maxlength="80" value="'+esc(profile.name)+'"></div><div class="field"><label>อีเมล (แก้ไขผ่านระบบยืนยันอีเมล)</label><input type="email" value="'+esc(profile.email)+'" disabled></div><button class="btn primary">บันทึกการเปลี่ยนแปลง</button></form></main></div>';
+ bindNav();$('#profileForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),name=String(f.get('name')||'').trim();if(!name)return showNotice('กรุณากรอกชื่อ');const {error}=await taskspaceSupabase.from('profiles').update({display_name:name}).eq('id',authUser.id);if(error)return showNotice(error.message);profile={...profile,name};save();renderUser();showNotice('บันทึกโปรไฟล์แล้ว');};
 }
-
-// หน้า Authentication: Login, Sign in และ Forgot Password
+function authErrorMessage(error){
+ const message=String(error?.message||'เกิดข้อผิดพลาดในการยืนยันตัวตน');
+ if(/Invalid login credentials/i.test(message))return 'อีเมลหรือรหัสผ่านไม่ถูกต้อง';
+ if(/Email not confirmed/i.test(message))return 'กรุณายืนยันอีเมลก่อนเข้าสู่ระบบ';
+ if(/User already registered/i.test(message))return 'อีเมลนี้สมัครสมาชิกแล้ว';
+ if(/Password should be at least/i.test(message))return 'รหัสผ่านต้องมีอย่างน้อย 8 ตัวอักษร';
+ return message;
+}
 function renderAuth(type){
- const cfg={login:{title:'ยินดีต้อนรับกลับ',desc:'เข้าสู่ระบบเพื่อจัดการงานและโปรเจกต์ของคุณ',fields:[['อีเมล','email','email'],['รหัสผ่าน','password','password']],button:'เข้าสู่ระบบ'},signin:{title:'สร้างบัญชีใหม่',desc:'เริ่มจัดการงานของคุณในพื้นที่เดียว',fields:[['ชื่อ','name','text'],['อีเมล','email','email'],['รหัสผ่าน','password','password'],['ยืนยันรหัสผ่าน','confirm','password']],button:'สมัครสมาชิก'},forgot:{title:'ลืมรหัสผ่าน?',desc:'กรอกอีเมลเพื่อรับรหัสยืนยันสำหรับรีเซ็ตรหัสผ่าน',fields:[['อีเมล','email','email']],button:'ส่งรหัสยืนยัน'} }[type];
- $('#app').innerHTML=`<div class="auth-wrap"><section class="auth-brand"><a class="brand" href="login.html">task<span>space</span></a><div class="auth-copy"><h1>Make work<br>feel simple.</h1><p>พื้นที่จัดการโปรเจกต์ งาน และกำหนดส่งที่เรียบง่ายในที่เดียว</p></div><small style="color:#aeb5c0">TASKSPACE · ORGANIZE YOUR DAY</small></section><section class="auth-panel"><form class="auth-form" id="authForm"><h2>${cfg.title}</h2><p>${cfg.desc}</p>${cfg.fields.map(([label,name,type])=>`<div class="field"><label>${label}</label><input name="${name}" type="${type}" required ${name==='password'?'minlength="6"':''} placeholder="${label}"></div>`).join('')}<button class="btn primary">${cfg.button}</button><div class="auth-links">${type==='login'?'<a href="forgotpassword.html">ลืมรหัสผ่าน?</a><a href="signin.html">สมัครสมาชิก</a>':type==='signin'?'<a href="login.html">มีบัญชีแล้ว? เข้าสู่ระบบ</a>':'<a href="login.html">กลับไปเข้าสู่ระบบ</a>'}</div><div class="auth-note">ตัวอย่างนี้เป็น Frontend prototype เท่านั้น ยังไม่มีระบบยืนยันตัวตนหรือส่งอีเมลจริง</div></form></section></div>`;
- $('#authForm').onsubmit=e=>{e.preventDefault();const f=new FormData(e.currentTarget);if(type==='signin'){if(f.get('password')!==f.get('confirm'))return alert('รหัสผ่านไม่ตรงกัน');profile.name=f.get('name');profile.email=f.get('email');save();alert('ตัวอย่าง: สมัครสมาชิกสำเร็จ');location.href='index.html';}else if(type==='login'){alert('ตัวอย่าง: เข้าสู่ระบบสำเร็จ');location.href='index.html';}else{alert('ตัวอย่าง: ระบบยังไม่ได้เชื่อมต่อบริการส่งอีเมล');}};
+ const isRecovery=type==='forgot'&&new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
+ let cfg;
+ if(isRecovery)cfg={title:'ตั้งรหัสผ่านใหม่',desc:'กำหนดรหัสผ่านใหม่สำหรับบัญชีของคุณ',fields:[['รหัสผ่านใหม่','password','password'],['ยืนยันรหัสผ่านใหม่','confirm','password']],button:'บันทึกรหัสผ่าน'};
+ else cfg=({login:{title:'ยินดีต้อนรับกลับ',desc:'เข้าสู่ระบบเพื่อจัดการงานและโปรเจกต์ของคุณ',fields:[['อีเมล','email','email'],['รหัสผ่าน','password','password']],button:'เข้าสู่ระบบ'},signin:{title:'สร้างบัญชีใหม่',desc:'เริ่มจัดการงานของคุณในพื้นที่เดียว',fields:[['ชื่อ','name','text'],['อีเมล','email','email'],['รหัสผ่าน','password','password'],['ยืนยันรหัสผ่าน','confirm','password']],button:'สมัครสมาชิก'},forgot:{title:'ลืมรหัสผ่าน?',desc:'กรอกอีเมลเพื่อรับลิงก์ตั้งรหัสผ่านใหม่',fields:[['อีเมล','email','email']],button:'ส่งลิงก์รีเซ็ตรหัสผ่าน'}}[type]);
+ $('#app').innerHTML='<div class="auth-wrap"><section class="auth-brand"><a class="brand" href="login.html">task<span>space</span></a><div class="auth-copy"><h1>Make work<br>feel simple.</h1><p>พื้นที่จัดการโปรเจกต์ งาน และกำหนดส่งที่เรียบง่ายในที่เดียว</p></div></section><section class="auth-panel"><form class="auth-form" id="authForm"><h2>'+cfg.title+'</h2><p>'+cfg.desc+'</p>'+cfg.fields.map(([l,n,t])=>'<div class="field"><label>'+l+'</label><input name="'+n+'" type="'+t+'" required '+(t==='password'?'minlength="8"':'')+'></div>').join('')+'<button class="btn primary" id="authSubmit">'+cfg.button+'</button><div class="auth-links"><a href="login.html">เข้าสู่ระบบ</a><a href="signin.html">สมัครสมาชิก</a><a href="forgotpassword.html">ลืมรหัสผ่าน</a></div><div class="auth-note" id="authNote">'+(isRecovery?'ลิงก์รีเซ็ตรหัสผ่านได้รับการตรวจสอบแล้ว':'ระบบยืนยันตัวตนผ่าน Supabase Auth')+'</div></form></section></div>';
+ $('#authForm').onsubmit=async e=>{
+  e.preventDefault();const form=e.currentTarget,f=new FormData(form),button=$('#authSubmit');button.disabled=true;
+  try{
+   if(isRecovery){
+    if(f.get('password')!==f.get('confirm'))throw new Error('รหัสผ่านใหม่ไม่ตรงกัน');
+    const {error}=await taskspaceSupabase.auth.updateUser({password:f.get('password')});if(error)throw error;
+    showNotice('เปลี่ยนรหัสผ่านแล้ว');await taskspaceSupabase.auth.signOut();sessionStorage.setItem('ts_auth_scope','guest');location.href='login.html';return;
+   }
+   if(type==='signin'){
+    if(f.get('password')!==f.get('confirm'))throw new Error('รหัสผ่านไม่ตรงกัน');
+    const {data,error}=await taskspaceSupabase.auth.signUp({email:String(f.get('email')).trim().toLowerCase(),password:f.get('password'),options:{data:{display_name:String(f.get('name')).trim()},emailRedirectTo:location.origin+'/index.html'}});
+    if(error)throw error;
+    if(data.session){location.href='index.html';return;}
+    $('#authNote').textContent='สมัครสมาชิกแล้ว กรุณาเปิดอีเมลเพื่อยืนยันบัญชีก่อนเข้าสู่ระบบ';showNotice('ส่งลิงก์ยืนยันไปยังอีเมลแล้ว');
+   }else if(type==='login'){
+    const {error}=await taskspaceSupabase.auth.signInWithPassword({email:String(f.get('email')).trim().toLowerCase(),password:f.get('password')});if(error)throw error;location.href='index.html';return;
+   }else{
+    const {error}=await taskspaceSupabase.auth.resetPasswordForEmail(String(f.get('email')).trim().toLowerCase(),{redirectTo:location.origin+'/forgotpassword.html'});if(error)throw error;
+    $('#authNote').textContent='ส่งลิงก์รีเซ็ตรหัสผ่านแล้ว กรุณาตรวจสอบอีเมลของคุณ';showNotice('ส่งอีเมลรีเซ็ตรหัสผ่านแล้ว');
+   }
+  }catch(error){showNotice(authErrorMessage(error));}
+  finally{button.disabled=false;}
+ };
 }
-const page=document.body.dataset.page;
-if(page==='home')renderHome();else if(page==='project')renderProject();else if(page==='user')renderUser();else renderAuth(page);
+function migrateLegacyLocalData(userId){
+ const hasAccountData=localStorage.getItem('taskspace:'+userId+':ts_projects')!==null;
+ if(hasAccountData||localStorage.getItem('ts_legacy_migrated')==='true')return;
+ const legacyKeys=[];for(let i=0;i<localStorage.length;i++){const key=localStorage.key(i);if(key&&key.startsWith('ts_'))legacyKeys.push(key);}
+ legacyKeys.forEach(key=>localStorage.setItem('taskspace:'+userId+':'+key,localStorage.getItem(key)));
+ localStorage.setItem('ts_legacy_migrated','true');
+}
+async function bootTaskspace(){
+ const page=document.body.dataset.page,authPages=['login','signin','forgot'];
+ const isRecovery=page==='forgot'&&new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
+ const {data,error}=await taskspaceSupabase.auth.getSession();
+ if(error){showNotice(error.message);if(!authPages.includes(page))location.href='login.html';return;}
+ const session=data.session;
+ if(!session){
+  if(activeStorageScope!=='guest')sessionStorage.setItem('ts_auth_scope','guest');
+  if(!authPages.includes(page)){location.replace('login.html');return;}
+  renderAuth(page);return;
+ }
+ authUser=session.user;
+ if(activeStorageScope!==authUser.id){
+  if(activeStorageScope==='guest')migrateLegacyLocalData(authUser.id);
+  activeStorageScope=authUser.id;sessionStorage.setItem('ts_auth_scope',authUser.id);location.reload();return;
+ }
+ if(authPages.includes(page)&&!isRecovery){location.replace('index.html');return;}
+ if(isRecovery){renderAuth('forgot');return;}
+ const {data:profileRow,error:profileError}=await taskspaceSupabase.from('profiles').select('display_name').eq('id',authUser.id).maybeSingle();
+ if(profileError){showNotice('โหลดโปรไฟล์ไม่สำเร็จ: '+profileError.message);return;}
+ profile={name:profileRow?.display_name||authUser.user_metadata?.display_name||authUser.email?.split('@')[0]||'ผู้ใช้งาน',email:authUser.email||'',photo:profile.photo||''};try{await syncProjectsWithSupabase();}catch(syncError){console.error('Taskspace project sync failed:',syncError);showNotice('ซิงก์โปรเจกต์กับ Supabase ไม่สำเร็จ ข้อมูลในเครื่องยังอยู่: '+syncError.message);}save();
+ if(page==='home'){renderHome();checkReminders();}
+ else if(page==='project'){renderProject();checkReminders();}
+ else if(page==='notifications')renderNotifications();
+ else if(page==='user')renderUser();
+ else location.replace('index.html');
+ if(page==='home'||page==='project')setInterval(checkReminders,60000);
+}
+bootTaskspace();

@@ -1,82 +1,87 @@
-# Taskspace — ER Diagram (MVP)
+# Taskspace — Entity Relationship Diagram (database after migrations 001–006)
 
 ```mermaid
 erDiagram
   AUTH_USERS ||--|| PROFILES : has
-  AUTH_USERS ||--o{ PROJECTS : owns
+  AUTH_USERS ||--o{ WORKSPACES : creates
+  WORKSPACES ||--o{ WORKSPACE_MEMBERS : contains
+  AUTH_USERS ||--o{ WORKSPACE_MEMBERS : joins
+  WORKSPACES ||--o{ PROJECTS : contains
+  AUTH_USERS ||--o{ PROJECTS : creates
   PROJECTS ||--o{ PROJECT_MEMBERS : contains
   AUTH_USERS ||--o{ PROJECT_MEMBERS : joins
-  PROJECTS ||--o{ PROJECT_INVITATIONS : invites
-  AUTH_USERS ||--o{ PROJECT_INVITATIONS : sends
-  AUTH_USERS ||--o{ PROJECT_FAVORITES : saves
   PROJECTS ||--o{ PROJECT_FAVORITES : favorited
+  AUTH_USERS ||--o{ PROJECT_FAVORITES : owns
   PROJECTS ||--o{ TASKS : contains
   AUTH_USERS ||--o{ TASKS : creates
-  AUTH_USERS o|--o{ TASKS : assigned
+  TASKS ||--o{ TASK_PARTICIPANTS : includes
+  AUTH_USERS ||--o{ TASK_PARTICIPANTS : participates
+  TASK_PARTICIPANTS ||--o| TASK_PROGRESS : reports
 
-  AUTH_USERS {
+  WORKSPACES {
     uuid id PK
-    text email
+    text name
+    text kind
+    uuid created_by FK
+    timestamptz deleted_at
   }
-  PROFILES {
-    uuid id PK
-    text full_name
-    text avatar_url
-    timestamptz created_at
-    timestamptz updated_at
+  WORKSPACE_MEMBERS {
+    uuid workspace_id PK,FK
+    uuid user_id PK,FK
+    text role
   }
   PROJECTS {
     uuid id PK
+    uuid workspace_id FK
     text name
     text description
-    date deadline
-    uuid owner_id FK
-    timestamptz created_at
-    timestamptz updated_at
+    date due_date
+    uuid created_by FK
+    timestamptz deleted_at
   }
   PROJECT_MEMBERS {
     uuid project_id PK,FK
     uuid user_id PK,FK
     text role
-    timestamptz joined_at
-  }
-  PROJECT_INVITATIONS {
-    uuid id PK
-    uuid project_id FK
-    text email
-    text role
-    uuid invited_by FK
-    text token_hash
-    text status
-    timestamptz expires_at
-    uuid accepted_by FK
-    timestamptz accepted_at
   }
   PROJECT_FAVORITES {
-    uuid user_id PK,FK
     uuid project_id PK,FK
-    timestamptz created_at
+    uuid user_id PK,FK
   }
   TASKS {
     uuid id PK
     uuid project_id FK
     text title
     text description
-    date start_date
-    date deadline
     text status
+    text priority
+    date start_date
+    date due_date
     text color
     smallint reminder_days
+    uuid assignee_id FK
     uuid created_by FK
-    uuid assigned_to FK
+    timestamptz deleted_at
+  }
+  TASK_PARTICIPANTS {
+    uuid task_id PK,FK
+    uuid user_id PK,FK
+    text_array roles
+  }
+  TASK_PROGRESS {
+    uuid task_id PK,FK
+    uuid user_id PK,FK
+    smallint progress
+    timestamptz updated_at
   }
 ```
 
-## Relationship rules
-- A user can own many projects; each project has exactly one owner.
-- A project has many members and a user can join many projects; `project_members` resolves this many-to-many relationship.
-- A project has many tasks. A task belongs to exactly one project.
-- A task's `assigned_to` must be a member of that same project.
-- Favorites are per-user, not shared project settings.
-- Invitations are separate from memberships. A pending invitation does not grant project access.
-- `auth.users` is managed by Supabase Auth; `profiles` stores application-facing profile fields.
+## Access and lifecycle rules
+- Personal and Team workspaces share one model; project belongs to exactly one workspace.
+- Project favorites are per-user, not a shared project property.
+- Task participants are normalized by authenticated user ID. A participant may have multiple roles: manager, assignee, worker.
+- Task creator is automatically registered as the initial task manager.
+- Task manager, task creator, and project managers can maintain participant assignments. Assignment targets must belong to the project, its workspace, or be the project creator.
+- Each participant can write their own progress (0–100); project members can read progress.
+- Project and task records have soft-delete timestamp fields. UI/data-layer enforcement for task soft deletion is still pending.
+- Email strings from localStorage are not treated as durable identities; future sync must resolve them to auth user UUIDs.
