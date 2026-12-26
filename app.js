@@ -56,8 +56,8 @@ async function syncProjectFavorite(project){
   if(error)throw error;
  }
 }
-async function persistProjectToSupabase(project){
- if(!authUser)return;
+async function persistProjectToSupabase(project,{syncFavorite=true}={}){
+ if(!authUser)throw new Error('ยังไม่พบเซสชันผู้ใช้ กรุณาเข้าสู่ระบบใหม่');
  const workspaceId=await getPersonalWorkspaceId();
  if(project.supabaseId){
   const {error}=await taskspaceSupabase.from('projects').update({name:project.name,description:project.desc||null,due_date:project.deadline||null,...(project.deletedAt?{deleted_at:project.deletedAt}:{})}).eq('id',project.supabaseId);
@@ -65,10 +65,11 @@ async function persistProjectToSupabase(project){
  }else{
   const {data,error}=await taskspaceSupabase.from('projects').insert({name:project.name,description:project.desc||null,due_date:project.deadline||null,created_by:authUser.id,workspace_id:workspaceId}).select('id').single();
   if(error)throw error;
+  if(!data?.id)throw new Error('บันทึกโปรเจกต์ไม่สำเร็จ: เซิร์ฟเวอร์ไม่ได้ส่งรหัสโปรเจกต์กลับมา');
   project.supabaseId=data.id;
   if(project.deletedAt){const {error:deleteError}=await taskspaceSupabase.from('projects').update({deleted_at:project.deletedAt}).eq('id',data.id);if(deleteError)throw deleteError;}
  }
- await syncProjectFavorite(project);
+ if(syncFavorite)await syncProjectFavorite(project);
  save();
 }
 async function syncProjectsWithSupabase(){
@@ -185,7 +186,28 @@ function renderHome(){
  $$('[data-delete-project]').forEach(b=>b.onclick=e=>{e.preventDefault();e.stopPropagation();const p=projects.find(x=>Number(x.id)===Number(b.dataset.deleteProject));if(!p||!isProjectManager(p.id))return showNotice('เฉพาะเจ้าของโปรเจกต์เท่านั้นที่ลบได้');askConfirm('ต้องการลบโปรเจกต์ "'+p.name+'" ใช่ไหม? ข้อมูลจะถูกซ่อนและยังเก็บไว้',async()=>{p.deletedAt=new Date().toISOString();save();renderHome();try{await persistProjectToSupabase(p);}catch(error){showNotice('ซ่อนโปรเจกต์ในเครื่องแล้ว แต่ซิงก์ไป Supabase ไม่สำเร็จ: '+error.message);}});});
  $('#addProject').onclick=()=>showModalStep('projectModal');
  $('[data-close]').onclick=()=>closeModalStep('projectModal');
- $('#projectForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget);const newProject={id:Date.now(),name:f.get('name'),desc:f.get('desc'),deadline:f.get('deadline'),favorite:false};projects.push(newProject);projectMembers.push({id:'owner-'+newProject.id,projectId:newProject.id,name:profile.name,email:currentEmail(),role:'owner',status:'accepted'});save();renderHome();try{await persistProjectToSupabase(newProject);showNotice('สร้างโปรเจกต์และบันทึกบน Supabase แล้ว');}catch(error){showNotice('เก็บโปรเจกต์ไว้ในเครื่องแล้ว แต่ซิงก์ Supabase ไม่สำเร็จ: '+error.message);}};
+ $('#projectForm').onsubmit=async e=>{
+   e.preventDefault();
+   const form=e.currentTarget,submitButton=form.querySelector('button[type="submit"],button:not([type])');
+   if(form.dataset.submitting==='true')return;
+   const values=new FormData(form),name=String(values.get('name')||'').trim(),desc=String(values.get('desc')||'').trim(),deadline=String(values.get('deadline')||'');
+   if(!name){form.elements.name.focus();return showNotice('กรุณากรอกชื่อโปรเจกต์');}
+   if(!deadline){form.elements.deadline.focus();return showNotice('กรุณาเลือกกำหนดส่ง');}
+   form.dataset.submitting='true';if(submitButton){submitButton.disabled=true;submitButton.textContent='กำลังสร้าง...';}
+   const newProject={id:Date.now(),name,desc,deadline,favorite:false};
+   projects.push(newProject);
+   projectMembers.push({id:'owner-'+newProject.id,projectId:newProject.id,name:profile.name,email:currentEmail(),role:'owner',status:'accepted'});
+   save();
+   try{
+    await persistProjectToSupabase(newProject,{syncFavorite:false});
+    closeModalStep('projectModal',false);renderHome();
+    showNotice('สร้างโปรเจกต์สำเร็จ');
+   }catch(error){
+    console.error('Taskspace project creation failed:',error);
+    closeModalStep('projectModal',false);renderHome();
+    showNotice('บันทึกโปรเจกต์ไว้ในเครื่องแล้ว แต่ซิงก์เซิร์ฟเวอร์ไม่สำเร็จ: '+(error?.message||'ไม่ทราบสาเหตุ'));
+   }finally{form.dataset.submitting='false';}
+  };
  $('#closeSubmit').onclick=()=>closeModalStep('submitModal',false);
 }
 function progressBar(p){return `<div class="progress-track"><i style="width:${Math.max(0,Math.min(100,p))}%"></i></div>`;}
