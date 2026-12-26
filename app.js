@@ -29,6 +29,7 @@ if(legacyDemoProjectIds.size){
 let notifications=read('ts_notifications',[]);
 let taskPreferences=read('ts_task_preferences',{});
 let recentColors=read('ts_recent_colors_'+String(profile.email||'').toLowerCase(),[]);
+let themePreference=read('ts_theme','dark');
 let viewDate=new Date();
 let currentTaskId=null,selectedDay=todayISO();
 const palette=['#E53935','#D81B60','#8E24AA','#5E35B1','#3949AB','#1E88E5','#039BE5','#00ACC1','#00897B','#43A047','#7CB342','#C0CA33','#FDD835','#FB8C00','#F4511E','#6D4C41'];
@@ -39,6 +40,8 @@ const myTaskPrefs=t=>taskPreferences[currentEmail()]?.[t.id]||{};
 const taskColor=t=>myTaskPrefs(t).color||t.color||'#2878e5';
 function setMyTaskPref(taskId,key,value){taskPreferences[currentEmail()]??={};taskPreferences[currentEmail()][taskId]??={};taskPreferences[currentEmail()][taskId][key]=value;write('ts_task_preferences',taskPreferences);}
 const save=()=>{write('ts_projects',projects);write('ts_tasks',tasks);write('ts_profile',profile);write('ts_project_members',projectMembers);write('ts_notifications',notifications);write('ts_recent_colors_'+currentEmail(),recentColors);write('ts_task_preferences',taskPreferences);};
+function applyTheme(){const systemDark=window.matchMedia?.('(prefers-color-scheme: dark)').matches;const activeTheme=themePreference==='system'?(systemDark?'dark':'light'):themePreference;document.documentElement.dataset.theme=activeTheme;document.documentElement.dataset.themePreference=themePreference;}
+window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(themePreference==='system')applyTheme();});
 async function getPersonalWorkspaceId(){
  const {data,error}=await taskspaceSupabase.from('workspaces').select('id').eq('created_by',authUser.id).eq('kind','personal').is('deleted_at',null).maybeSingle();
  if(error)throw error;
@@ -271,8 +274,10 @@ function checkReminders(){
  const now=new Date(),today=todayISO();tasks.forEach(t=>{if(!canSeeTask(t)||statusFor(t)==='done')return;const pref=myTaskPrefs(t);const configured=pref.days==='none'?'NaN':(pref.days==='inherit'||pref.days==null?t.reminder:pref.days);const days=Number(configured);if(!Number.isFinite(days))return;const target=new Date(t.deadline+'T00:00:00');target.setDate(target.getDate()-days);if(dateISO(target)!==today)return;const project=projects.find(p=>Number(p.id)===Number(t.projectId));const clock=pref.time||project?.reminderTime||'09:00',parts=clock.split(':').map(Number);if(now.getHours()*60+now.getMinutes()<parts[0]*60+parts[1])return;const key='reminder-'+t.id+'-'+currentEmail()+'-'+today;if(read(key,false))return;write(key,true);notify('ใกล้ถึงกำหนดส่ง',`งาน "${t.title}" ครบกำหนด ${t.deadline}`,t.id);});
 }
 function renderUser(){
- $('#app').innerHTML=navbar('user')+'<div class="layout profile-layout"><main class="main profile-main"><div class="page-head"><div><div class="eyebrow">บัญชีผู้ใช้</div><h1 class="page-title">โปรไฟล์</h1></div></div><form class="profile-card" id="profileForm"><div class="profile-top"><div class="big-avatar">'+initials(profile.name)+'</div><div><h2>'+esc(profile.name)+'</h2><p class="sub">'+esc(profile.email)+'</p></div></div><div class="field"><label>ชื่อ</label><input name="name" required maxlength="80" value="'+esc(profile.name)+'"></div><div class="field"><label>อีเมล (แก้ไขผ่านระบบยืนยันอีเมล)</label><input type="email" value="'+esc(profile.email)+'" disabled></div><button class="btn primary">บันทึกการเปลี่ยนแปลง</button></form></main></div>';
- bindNav();$('#profileForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),name=String(f.get('name')||'').trim();if(!name)return showNotice('กรุณากรอกชื่อ');const {error}=await taskspaceSupabase.from('profiles').update({display_name:name}).eq('id',authUser.id);if(error)return showNotice(error.message);profile={...profile,name};save();renderUser();showNotice('บันทึกโปรไฟล์แล้ว');};
+ $('#app').innerHTML=navbar('user')+'<div class="layout profile-layout"><main class="main profile-main"><div class="page-head"><div><div class="eyebrow">บัญชีผู้ใช้</div><h1 class="page-title">โปรไฟล์</h1></div></div><form class="profile-card" id="profileForm"><div class="profile-top"><div class="big-avatar">'+initials(profile.name)+'</div><div><h2>'+esc(profile.name)+'</h2><p class="sub">'+esc(profile.email)+'</p></div></div><div class="field"><label>ชื่อ</label><input name="name" required maxlength="80" value="'+esc(profile.name)+'"></div><div class="field"><label>อีเมล (แก้ไขผ่านระบบยืนยันอีเมล)</label><input type="email" value="'+esc(profile.email)+'" disabled></div><button class="btn primary">บันทึกการเปลี่ยนแปลง</button></form><section class="profile-card theme-card" id="settings"><div class="theme-card-heading"><div><div class="eyebrow">การแสดงผล</div><h2>ธีมของ Taskspace</h2><p class="sub">เลือกโทนสีที่ใช้กับทุกหน้า และจะจำค่าตามบัญชีนี้</p></div><span class="theme-preview" aria-hidden="true"></span></div><div class="field"><label for="themeSelect">ธีม</label><select id="themeSelect"><option value="dark" '+(themePreference==='dark'?'selected':'')+'>Dark — มืด</option><option value="light" '+(themePreference==='light'?'selected':'')+'>Light — สว่าง</option><option value="system" '+(themePreference==='system'?'selected':'')+'>System — ตามอุปกรณ์</option></select></div><p class="theme-help">การเปลี่ยนธีมมีผลทันที รวมถึงหน้าโหลดและหน้าเข้าสู่ระบบ</p></section></main></div>';
+ bindNav();
+ $('#profileForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),name=String(f.get('name')||'').trim();if(!name)return showNotice('กรุณากรอกชื่อ');const {error}=await taskspaceSupabase.from('profiles').update({display_name:name}).eq('id',authUser.id);if(error)return showNotice(error.message);profile={...profile,name};save();renderUser();showNotice('บันทึกโปรไฟล์แล้ว');};
+ $('#themeSelect').onchange=e=>{themePreference=e.target.value;write('ts_theme',themePreference);applyTheme();showNotice('เปลี่ยนธีมแล้ว');};
 }
 function authErrorMessage(error){
  const message=String(error?.message||'เกิดข้อผิดพลาดในการยืนยันตัวตน');
@@ -347,4 +352,5 @@ async function bootTaskspace(){
  else location.replace('index.html');
  if(page==='home'||page==='project')setInterval(checkReminders,60000);
 }
+applyTheme();
 bootTaskspace();
