@@ -50,6 +50,10 @@ create table if not exists public.notification_push_deliveries (
 );
 alter table public.notification_push_deliveries enable row level security;
 revoke all on public.notification_push_deliveries from anon,authenticated,public;
+grant select,insert,update,delete on public.push_subscriptions to service_role;
+grant select,insert,update,delete on public.app_notifications to service_role;
+grant select,insert,update,delete on public.notification_vapid_keys to service_role;
+grant select,insert,update,delete on public.notification_push_deliveries to service_role;
 create or replace function public.claim_due_task_notifications() returns setof public.app_notifications language sql security definer set search_path=''
 as $function$
  with recipients as (
