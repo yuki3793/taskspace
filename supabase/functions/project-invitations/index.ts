@@ -109,6 +109,46 @@ Deno.serve(async (req: Request) => {
     const action = String(body.action ?? "");
     const projectId = String(body.projectId ?? "");
 
+    if (action === "my_invitations") {
+      const { data: invitations, error: invitationError } = await admin
+        .from("project_invitations")
+        .select("id,project_id,role,invited_by,expires_at,created_at")
+        .eq("email", user.email.toLowerCase())
+        .eq("status", "pending")
+        .gt("expires_at", new Date().toISOString())
+        .order("created_at", { ascending: false });
+      if (invitationError) throw invitationError;
+      const result = await Promise.all((invitations ?? []).map(async (invitation) => {
+        const [{ data: project, error: projectError }, { data: inviterProfile, error: inviterProfileError }, { data: inviterUser }] = await Promise.all([
+          admin.from("projects").select("name").eq("id", invitation.project_id).is("deleted_at", null).maybeSingle(),
+          admin.from("profiles").select("display_name").eq("id", invitation.invited_by).maybeSingle(),
+          admin.auth.admin.getUserById(invitation.invited_by),
+        ]);
+        if (projectError) throw projectError;
+        if (inviterProfileError) throw inviterProfileError;
+        return { id: invitation.id, projectId: invitation.project_id, projectName: project?.name ?? "โปรเจกต์", role: invitation.role, inviterName: inviterProfile?.display_name || inviterUser?.user?.email || "สมาชิก", expires_at: invitation.expires_at, created_at: invitation.created_at };
+      }));
+      return json({ ok: true, invitations: result });
+    }
+
+    if (action === "accept_pending") {
+      const invitationId = String(body.invitationId ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(invitationId)) return json({ error: "รหัสคำเชิญไม่ถูกต้อง" }, 400);
+      const { data: invitation, error: invitationError } = await admin
+        .from("project_invitations")
+        .select("id,project_id,token_hash,email,status,expires_at")
+        .eq("id", invitationId)
+        .eq("email", user.email.toLowerCase())
+        .eq("status", "pending")
+        .gt("expires_at", new Date().toISOString())
+        .maybeSingle();
+      if (invitationError) throw invitationError;
+      if (!invitation) return json({ error: "ไม่พบคำเชิญที่ยังใช้งานได้สำหรับบัญชีนี้" }, 404);
+      const { data: acceptedProjectId, error: acceptError } = await userClient.rpc("accept_project_invitation", { _token_hash: invitation.token_hash });
+      if (acceptError) return json({ error: acceptError.message }, 400);
+      return json({ ok: true, projectId: acceptedProjectId });
+    }
+
     if (action === "accept") {
       const token = String(body.token ?? "");
       if (!/^[a-f0-9]{64}$/i.test(token)) return json({ error: "ลิงก์คำเชิญไม่ถูกต้อง" }, 400);
@@ -131,7 +171,7 @@ Deno.serve(async (req: Request) => {
       if (projectMetaError) throw projectMetaError;
       const { data: members, error: membersError } = await admin
         .from("project_members")
-        .select("project_id,user_id,email,role,joined_at,profiles(display_name)")
+        .select("project_id,user_id,email,role,joined_at,profiles(display_name,avatar_url)")
         .eq("project_id", projectId)
         .order("joined_at", { ascending: true });
       if (membersError) throw membersError;
@@ -153,19 +193,21 @@ Deno.serve(async (req: Request) => {
         userId: member.user_id,
         email: member.email ?? "",
         name: member.profiles?.display_name || member.email || "สมาชิก",
+        avatarUrl: member.profiles?.avatar_url ?? null,
         role: member.role,
         joinedAt: member.joined_at,
       }));
       if (!memberList.some((member) => member.userId === projectMeta.created_by)) {
         const [{ data: ownerResult }, { data: ownerProfile }] = await Promise.all([
           admin.auth.admin.getUserById(projectMeta.created_by),
-          admin.from("profiles").select("display_name").eq("id", projectMeta.created_by).maybeSingle(),
+          admin.from("profiles").select("display_name,avatar_url").eq("id", projectMeta.created_by).maybeSingle(),
         ]);
         memberList.unshift({
           id: projectMeta.created_by,
           userId: projectMeta.created_by,
           email: ownerResult?.user?.email ?? "",
           name: ownerProfile?.display_name || ownerResult?.user?.email || "เจ้าของโปรเจกต์",
+          avatarUrl: ownerProfile?.avatar_url ?? null,
           role: "owner",
           joinedAt: null,
         });

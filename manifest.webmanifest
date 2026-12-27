@@ -1,0 +1,13 @@
+{
+  "name": "Taskspace",
+  "short_name": "Taskspace",
+  "description": "จัดการโปรเจกต์และงานในที่เดียว",
+  "start_url": "/index.html",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#111827",
+  "theme_color": "#111827",
+  "icons": [
+    { "src": "/favicon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }
+  ]
+}
