@@ -74,7 +74,7 @@ begin
     group by candidate.user_id
   )
   update public.task_participants tp
-  set roles = desired.roles, updated_at = now()
+  set roles = desired.roles
   from desired
   where tp.task_id = _task_id and tp.user_id = desired.user_id;
 
