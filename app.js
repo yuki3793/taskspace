@@ -646,6 +646,7 @@ function renderProject(){
   }
   $('input[name="'+name+'"]',host).forEach(input=>{input.checked=selectedSet.has(input.value.toLowerCase());});
  }
+ $('#assigneeChoices').addEventListener('change',event=>{const input=event.target.closest('input[name="assignees"]');if(!input)return;const worker=$('input[name="workers"]').find(item=>item.value.toLowerCase()===input.value.toLowerCase());if(worker)worker.checked=input.checked;});
  function renderColorPicker(selected='#2878e5'){
   const recent=recentColors.slice(0,4),signature=recent.join('|')+'::'+palette.join('|');
   if(colorPickerSignature!==signature){
