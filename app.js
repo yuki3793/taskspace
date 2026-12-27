@@ -176,12 +176,12 @@ async function syncProjectsWithSupabase(){
 const daysUntil=date=>Math.round((new Date(date+'T00:00:00')-new Date(todayISO()+'T00:00:00'))/86400000);
 const projectMembersFor=id=>projectMembers.filter(m=>Number(m.projectId)===Number(id)&&m.status!=='removed');
 function ensureOwner(id){
- if(!projectMembers.some(m=>Number(m.projectId)===Number(id)&&m.role==='owner')){
+ if(!projectMembers.some(m=>Number(m.projectId)===Number(id)&&String(m.email||'').toLowerCase()===currentEmail())){
   projectMembers.push({id:`owner-${id}`,projectId:id,name:profile.name,email:currentEmail(),role:'owner',status:'accepted'});
   save();
  }
 }
-function isProjectManager(id){return projectMembersFor(id).some(m=>m.email.toLowerCase()===currentEmail()&&['owner','admin'].includes(m.role));}
+function isProjectManager(id){return projectMembersFor(id).some(m=>String(m.email||'').toLowerCase()===currentEmail()&&['owner','admin'].includes(m.role));}
 function isTaskManager(t){return isProjectManager(t.projectId)||(t.taskManager||'').toLowerCase()===currentEmail();}
 function canSeeTask(t){return isProjectManager(t.projectId)||isTaskManager(t)||((t.workers||t.assignees||[]).map(x=>x.toLowerCase()).includes(currentEmail()));}
 function canEditTask(t){return isTaskManager(t);}
