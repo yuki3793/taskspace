@@ -1,5 +1,5 @@
-const $ = (s, root=document) => root.querySelector(s);
-const $$ = (s, root=document) => [...root.querySelectorAll(s)];
+const { one: $, all: $$ } = window.TaskspaceDOM;
+
 let activeStorageScope=sessionStorage.getItem('ts_auth_scope')||'guest';
 const scopedStorageKey=key=>'taskspace:'+activeStorageScope+':'+key;
 const read = (key, fallback) => { try { const scoped=localStorage.getItem(scopedStorageKey(key));const legacy=activeStorageScope==='guest'?localStorage.getItem(key):null;return JSON.parse(scoped??legacy)??fallback; } catch { return fallback; } };
