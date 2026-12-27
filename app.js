@@ -454,7 +454,7 @@ function ensureOwner(id){
   save();
  }
 }
-function isProjectManager(id){return projectMembersFor(id).some(m=>String(m.email||'').toLowerCase()===currentEmail()&&['owner','admin'].includes(m.role));}
+function isProjectManager(id){const project=projects.find(p=>Number(p.id)===Number(id));return Boolean(project&&authUser?.id&&String(project.createdBy||'')===String(authUser.id))||projectMembersFor(id).some(m=>String(m.email||'').toLowerCase()===currentEmail()&&['owner','admin'].includes(m.role));}
 function isTaskManager(t){return isProjectManager(t.projectId)||(t.taskManager||'').toLowerCase()===currentEmail();}
 function canSeeTask(t){return isProjectManager(t.projectId)||isTaskManager(t)||((t.workers||t.assignees||[]).map(x=>x.toLowerCase()).includes(currentEmail()));}
 function canEditTask(t){return isTaskManager(t);}
