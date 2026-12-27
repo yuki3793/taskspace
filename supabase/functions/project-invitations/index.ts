@@ -128,6 +128,51 @@ Deno.serve(async (req: Request) => {
         if (inviterProfileError) throw inviterProfileError;
         return { id: invitation.id, projectId: invitation.project_id, projectName: project?.name ?? "โปรเจกต์", role: invitation.role, inviterName: inviterProfile?.display_name || inviterUser?.user?.email || "สมาชิก", expires_at: invitation.expires_at, created_at: invitation.created_at };
       }));
+
+      // Reuse the existing deadline-reminder inbox and Web Push delivery queue.
+      // The unique event key makes the 60-second client poll idempotent.
+      if (result.length) {
+        const notificationRows = result.map((invitation) => ({
+          user_id: user.id,
+          event_key: `project-invite:${invitation.id}`,
+          title: `คำเชิญเข้าร่วมโปรเจกต์: ${invitation.projectName}`,
+          body: `${invitation.inviterName} เชิญคุณเข้าร่วมในบทบาท${invitation.role === "admin" ? "หัวหน้าคุมงาน" : "สมาชิก"}`,
+        }));
+        const { error: notificationError } = await admin
+          .from("app_notifications")
+          .upsert(notificationRows, { onConflict: "user_id,event_key", ignoreDuplicates: true });
+        if (notificationError) throw notificationError;
+
+        const { data: savedNotifications, error: savedError } = await admin
+          .from("app_notifications")
+          .select("id,user_id")
+          .eq("user_id", user.id)
+          .in("event_key", notificationRows.map((row) => row.event_key));
+        if (savedError) throw savedError;
+
+        const { data: subscriptions, error: subscriptionError } = await admin
+          .from("push_subscriptions")
+          .select("id,user_id")
+          .eq("user_id", user.id);
+        if (subscriptionError) throw subscriptionError;
+
+        if (subscriptions?.length && savedNotifications?.length) {
+          const deliveries = savedNotifications.flatMap((notification) =>
+            subscriptions.map((subscription) => ({
+              notification_id: notification.id,
+              subscription_id: subscription.id,
+            }))
+          );
+          const { error: deliveryError } = await admin
+            .from("notification_push_deliveries")
+            .upsert(deliveries, {
+              onConflict: "notification_id,subscription_id",
+              ignoreDuplicates: true,
+            });
+          if (deliveryError) throw deliveryError;
+        }
+      }
+
       return json({ ok: true, invitations: result });
     }
 
@@ -278,26 +323,42 @@ Deno.serve(async (req: Request) => {
         redirectTo,
         data: { taskspace_invitation_id: invitation.id },
       });
+      let emailSent = true;
+      let emailError: string | null = null;
       if (inviteError) {
-        if (!isExistingUserError(inviteError)) {
-          await admin.from("project_invitations").update({ status: "revoked" }).eq("id", invitation.id);
-          return json({ error: inviteError.message }, 502);
+        if (isExistingUserError(inviteError)) {
+          const publicClient = createClient(SUPABASE_URL, ANON_KEY, {
+            auth: { persistSession: false, autoRefreshToken: false },
+          });
+          const { error: otpError } = await publicClient.auth.signInWithOtp({
+            email,
+            options: { shouldCreateUser: false, emailRedirectTo: redirectTo },
+          });
+          if (otpError) {
+            // Keep the invitation pending; the recipient can still accept it in Taskspace.
+            delivery = "in_app";
+            emailSent = false;
+            emailError = otpError.message;
+          } else {
+            delivery = "magic_link";
+          }
+        } else {
+          // Mail delivery failures, including Auth email rate limits, must not destroy the invitation.
+          delivery = "in_app";
+          emailSent = false;
+          emailError = inviteError.message;
         }
-        const publicClient = createClient(SUPABASE_URL, ANON_KEY, {
-          auth: { persistSession: false, autoRefreshToken: false },
-        });
-        const { error: otpError } = await publicClient.auth.signInWithOtp({
-          email,
-          options: { shouldCreateUser: false, emailRedirectTo: redirectTo },
-        });
-        if (otpError) {
-          await admin.from("project_invitations").update({ status: "revoked" }).eq("id", invitation.id);
-          return json({ error: otpError.message }, 502);
-        }
-        delivery = "magic_link";
       }
 
-      return json({ ok: true, email, delivery, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() });
+      return json({
+        ok: true,
+        email,
+        delivery,
+        emailSent,
+        emailError,
+        invitationId: invitation.id,
+        expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+      });
     }
 
     if (action === "remove") {
