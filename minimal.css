@@ -44,3 +44,5 @@ input:focus,select:focus,textarea:focus{outline:3px solid color-mix(in srgb,var(
 @media(prefers-reduced-motion:reduce){
  *,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
 }
+.member-role-select{max-width:150px;min-width:112px;padding:6px 28px 6px 10px;font:inherit;font-size:12px;font-weight:600;border:1px solid var(--minimal-border);border-radius:999px;cursor:pointer}
+.member-role-select:disabled{opacity:.6;cursor:wait}
