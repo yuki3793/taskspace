@@ -308,9 +308,12 @@ async function updateOwnTaskProgress(task,value){
  save();
  try{
   if(task.supabaseId){
-   const {error}=await taskspaceSupabase.from('task_progress').upsert({
-    task_id:task.supabaseId,user_id:authUser.id,progress:value,updated_at:new Date().toISOString()
-   },{onConflict:'task_id,user_id'});
+   const project=projects.find(p=>Number(p.id)===Number(task.projectId));
+   const maps=await getTaskIdentityMaps(project?.supabaseId?[project.supabaseId]:[]);
+   const people=task.assignees?.length?task.assignees:[currentEmail()];
+   const rows=people.map(email=>({task_id:task.supabaseId,user_id:maps.emailToUser.get(String(email).toLowerCase()),progress:value,updated_at:new Date().toISOString()})).filter(row=>row.user_id);
+   if(rows.length!==people.length)throw new Error('ไม่พบผู้รับผิดชอบบางคนในโปรเจกต์');
+   const {error}=await taskspaceSupabase.from('task_progress').upsert(rows,{onConflict:'task_id,user_id'});
    if(error)throw error;
   }
  }catch(error){
