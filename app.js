@@ -45,50 +45,24 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const initials=n=>(n||'U').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
 const currentEmail=()=>String(profile.email||'').toLowerCase();
 function avatarMarkup(name,photo,className='avatar-image'){const safePhoto=String(photo||'').trim();return safePhoto?`<img class="${className}" src="${esc(safePhoto)}" alt="รูปโปรไฟล์ ${esc(name||'ผู้ใช้')}" loading="lazy">`:esc(initials(name));}
-async function enableBrowserNotifications(){if(!('Notification' in window)){showNotice('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน');return false;}if(!window.isSecureContext){showNotice('การแจ้งเตือนต้องเปิดผ่าน HTTPS');return false;}let permission=Notification.permission;if(permission==='default')permission=await Notification.requestPermission();if(permission!=='granted'){showNotice(permission==='denied'?'คุณเคยปิดสิทธิ์แจ้งเตือนแล้ว กรุณาอนุญาต Taskspace ในการตั้งค่าเว็บไซต์ของเบราว์เซอร์':'ยังไม่ได้อนุญาตการแจ้งเตือน');return false;}if('serviceWorker' in navigator){try{notificationRegistration=await navigator.serviceWorker.register('/sw.js',{scope:'/'});await navigator.serviceWorker.ready;}catch(error){console.warn('Notification service worker registration failed:',error);}}showBrowserNotification('Taskspace เปิดการแจ้งเตือนแล้ว','ระบบจะแจ้งเตือนเมื่อมีเหตุการณ์ใน Taskspace');showNotice('อนุญาตการแจ้งเตือนแล้ว');const prompt=document.getElementById('enableNotificationsBtn');if(prompt)prompt.remove();return true;}
-function stopMinuteNotificationTest(message='ปิดโหมดทดสอบอยู่'){
- if(testNotificationInterval){clearInterval(testNotificationInterval);testNotificationInterval=null;}
- const status=document.getElementById('minuteNotificationTestStatus');if(status)status.textContent=message;
- const button=document.getElementById('minuteNotificationTestToggle');if(button){button.textContent='เริ่มทดสอบทุก 1 นาที';button.classList.remove('danger-text');}
+function urlBase64ToUint8Array(value){const padding='='.repeat((4-value.length%4)%4);const base64=(value+padding).replace(/-/g,'+').replace(/_/g,'/');const raw=atob(base64);return Uint8Array.from([...raw].map(char=>char.charCodeAt(0)));}
+async function callTaskspaceNotifications(payload){const {data,error}=await taskspaceSupabase.functions.invoke('taskspace-notifications',{body:payload});if(error)throw error;if(data?.error)throw new Error(data.error);return data;}
+async function enableBrowserNotifications(){
+ if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){showNotice('เบราว์เซอร์นี้ยังไม่รองรับ Web Push');return false;}
+ if(!window.isSecureContext){showNotice('การแจ้งเตือนต้องเปิดผ่าน HTTPS');return false;}
+ let permission=Notification.permission;if(permission==='default')permission=await Notification.requestPermission();
+ if(permission!=='granted'){showNotice(permission==='denied'?'สิทธิ์แจ้งเตือนถูกปิดอยู่ กรุณาเปิดสิทธิ์ให้ Taskspace ในการตั้งค่าเว็บไซต์':'ยังไม่ได้อนุญาตการแจ้งเตือน');return false;}
+ try{notificationRegistration=await navigator.serviceWorker.register('/sw.js',{scope:'/'});await navigator.serviceWorker.ready;
+  const {publicKey}=await callTaskspaceNotifications({action:'public_key'});if(!publicKey)throw new Error('ไม่พบ VAPID Public Key');
+  let subscription=await notificationRegistration.pushManager.getSubscription();
+  if(!subscription)subscription=await notificationRegistration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(publicKey)});
+  await callTaskspaceNotifications({action:'subscribe',subscription:subscription.toJSON()});
+  const prompt=document.getElementById('enableNotificationsBtn');if(prompt)prompt.remove();
+  const status=document.getElementById('pushDeviceStatus');if(status)status.textContent='อุปกรณ์นี้เปิดรับ Push แล้ว';
+  showNotice('เปิด Push Notification บนอุปกรณ์นี้แล้ว');return true;
+ }catch(error){console.error('Taskspace Push registration failed:',error);showNotice('เปิด Push ไม่สำเร็จ: '+error.message);return false;}
 }
-async function sendMinuteTestNotification(){
- if(!('Notification' in window))throw new Error('เบราว์เซอร์นี้ไม่รองรับ Notification API');
- if(Notification.permission!=='granted')throw new Error('ยังไม่ได้อนุญาตการแจ้งเตือน');
- const title='Taskspace — ทดสอบแจ้งเตือน';
- const options={body:'นี่คือการแจ้งเตือนทดสอบตามรอบ 1 นาที',icon:'/favicon.svg',badge:'/favicon.svg',tag:'taskspace-test-'+Date.now(),renotify:true};
- if('serviceWorker' in navigator){
-  const registration=await navigator.serviceWorker.register('/sw.js',{scope:'/'});
-  await navigator.serviceWorker.ready;
-  const readyRegistration=await navigator.serviceWorker.getRegistration('/');
-  if(readyRegistration?.showNotification){await readyRegistration.showNotification(title,options);return;}
- }
- new Notification(title,options);
-}
-async function toggleMinuteNotificationTest(){
- if(testNotificationInterval){stopMinuteNotificationTest();showNotice('หยุดการแจ้งเตือนทดสอบแล้ว');return;}
- if(!('Notification' in window)){showNotice('เบราว์เซอร์นี้ไม่รองรับการแจ้งเตือน');return;}
- if(!window.isSecureContext){showNotice('การแจ้งเตือนต้องเปิดผ่าน HTTPS');return;}
- let permission=Notification.permission;
- if(permission==='default')permission=await Notification.requestPermission();
- if(permission!=='granted'){showNotice(permission==='denied'?'สิทธิ์แจ้งเตือนถูกปิดอยู่ กรุณาเปิดสิทธิ์ให้ Taskspace ในการตั้งค่าเว็บไซต์':'ยังไม่ได้อนุญาตการแจ้งเตือน');return;}
- const status=document.getElementById('minuteNotificationTestStatus');
- const button=document.getElementById('minuteNotificationTestToggle');
- if(button){button.disabled=true;button.textContent='กำลังเริ่ม...';}
- try{
-  await sendMinuteTestNotification();
-  if(status)status.textContent='ส่งการแจ้งเตือนครั้งแรกแล้ว — รอบถัดไปใน 1 นาที';
-  testNotificationInterval=setInterval(async()=>{
-   try{await sendMinuteTestNotification();const current=document.getElementById('minuteNotificationTestStatus');if(current)current.textContent='ส่งล่าสุด '+new Date().toLocaleTimeString('th-TH',{hour12:false})+' — รอบถัดไปใน 1 นาที';}
-   catch(error){stopMinuteNotificationTest('ส่งไม่สำเร็จ: '+error.message);showNotice('ส่งการแจ้งเตือนไม่สำเร็จ: '+error.message);}
-  },60000);
-  if(button){button.textContent='หยุดทดสอบ';button.classList.add('danger-text');}
-  showNotice('เริ่มทดสอบแล้ว ส่งครั้งแรกสำเร็จ');
- }catch(error){
-  if(status)status.textContent='ส่งไม่สำเร็จ: '+error.message;
-  if(button){button.textContent='เริ่มทดสอบทุก 1 นาที';}
-  showNotice('ส่งการแจ้งเตือนไม่สำเร็จ: '+error.message);
- }finally{if(button)button.disabled=false;}
-}
+async function sendPushTestNotification(){try{const result=await callTaskspaceNotifications({action:'send_test'});showNotice('ส่ง Push ทดสอบแล้ว — ส่งสำเร็จ '+(result.sent||0)+' อุปกรณ์');}catch(error){showNotice('ทดสอบ Push ไม่สำเร็จ: '+error.message);}}
 function showBrowserNotification(title,body){if(!('Notification' in window)||Notification.permission!=='granted')return;const show=registration=>registration?.showNotification?registration.showNotification(title,{body,icon:'/favicon.svg',badge:'/favicon.svg',tag:'taskspace-'+title,renotify:false}):new Notification(title,{body,icon:'/favicon.svg'});if(notificationRegistration){show(notificationRegistration);return;}if('serviceWorker' in navigator){navigator.serviceWorker.getRegistration('/').then(registration=>registration?show(registration):new Notification(title,{body,icon:'/favicon.svg'})).catch(()=>new Notification(title,{body,icon:'/favicon.svg'}));return;}new Notification(title,{body,icon:'/favicon.svg'});}
 async function refreshPendingProjectInvites(silent=false){
  try{const data=await callProjectInvitations({action:'my_invitations'});const previous=new Set(pendingProjectInvites.map(inv=>inv.id));pendingProjectInvites=data.invitations||[];const added=pendingProjectInvites.filter(inv=>!previous.has(inv.id));if(!silent)added.forEach(inv=>showBrowserNotification('คำเชิญเข้าร่วม Taskspace',inv.inviterName+' เชิญคุณเข้าร่วม '+inv.projectName));const count=notifications.filter(n=>!n.read&&(!n.userEmail||n.userEmail===currentEmail())).length+pendingProjectInvites.length;const link=document.querySelector('.nav-notifications');if(link){let badge=link.querySelector('.notification-count');if(count&&!badge){badge=document.createElement('span');badge.className='notification-count';link.appendChild(badge);}if(badge){badge.textContent=count>99?'99+':String(count);badge.hidden=!count;}}if(document.body.dataset.page==='notifications'&&added.length)renderNotifications();}catch(error){console.warn('Pending invitation refresh failed:',error);}
@@ -97,6 +71,8 @@ async function uploadProfileAvatar(file){if(!file)return;if(!/^image\/(jpeg|png|
 const myTaskPrefs=t=>taskPreferences[currentEmail()]?.[t.id]||{};
 const taskColor=t=>myTaskPrefs(t).color||t.color||'#2878e5';
 function setMyTaskPref(taskId,key,value){taskPreferences[currentEmail()]??={};taskPreferences[currentEmail()][taskId]??={};taskPreferences[currentEmail()][taskId][key]=value;write('ts_task_preferences',taskPreferences);}
+async function persistTaskNotificationPreference(task){if(!authUser||!task?.supabaseId)return;const pref=myTaskPrefs(task);if(pref.days==null&&pref.time==null)return;const rawDays=pref.days;const reminderDays=rawDays==null||rawDays==='inherit'?null:rawDays==='none'?-1:Number(rawDays);const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Bangkok';const reminderTime=validClock(pref.time)?pref.time:'09:00';const {error}=await taskspaceSupabase.from('task_notification_preferences').upsert({user_id:authUser.id,task_id:task.supabaseId,reminder_days:reminderDays,reminder_time:reminderTime,timezone,updated_at:new Date().toISOString()},{onConflict:'user_id,task_id'});if(error)throw error;}
+async function syncTaskNotificationPreferences({uploadLegacy=true}={}){if(!authUser)return;const active=tasks.filter(task=>task.supabaseId&&!task.deletedAt);if(!active.length)return;const ids=active.map(task=>task.supabaseId);const {data,error}=await taskspaceSupabase.from('task_notification_preferences').select('task_id,reminder_days,reminder_time,timezone').eq('user_id',authUser.id).in('task_id',ids);if(error)throw error;const remoteByTask=new Map((data||[]).map(row=>[row.task_id,row]));for(const task of active){const remote=remoteByTask.get(task.supabaseId);taskPreferences[currentEmail()]??={};const local=taskPreferences[currentEmail()][task.id]||{};if(remote)taskPreferences[currentEmail()][task.id]={...local,days:remote.reminder_days==null?'inherit':Number(remote.reminder_days)===-1?'none':String(remote.reminder_days),time:String(remote.reminder_time||'09:00').slice(0,5)};else if(uploadLegacy&&(local.days!=null||local.time!=null))await persistTaskNotificationPreference(task);}write('ts_task_preferences',taskPreferences);}
 const save=()=>{write('ts_projects',projects);write('ts_tasks',tasks);write('ts_profile',profile);write('ts_project_members',projectMembers);write('ts_notifications',notifications);write('ts_recent_colors_'+currentEmail(),recentColors);write('ts_task_preferences',taskPreferences);};
 function applyTheme(){const systemDark=window.matchMedia?.('(prefers-color-scheme: dark)').matches??false;const activeTheme=themePreference==='system'?(systemDark?'dark':'light'):themePreference;document.documentElement.dataset.theme=activeTheme;document.documentElement.dataset.themePreference=themePreference;}
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(themePreference==='system')applyTheme();});
@@ -334,34 +310,12 @@ function startTaskRealtime(){
   .on('postgres_changes',{event:'*',schema:'public',table:'tasks'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'task_participants'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'task_progress'},()=>refreshTasksFromRealtime())
-  .subscribe(status=>{
-   if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){console.warn('Taskspace Realtime status:',status);refreshTasksFromRealtime();}
-   if(status==='SUBSCRIBED')console.info('Taskspace Realtime connected');
-  });
- if(taskSyncFallback)clearInterval(taskSyncFallback);
- // Realtime is the fast path; polling is the recovery path for sleeping tabs or dropped sockets.
- taskSyncFallback=setInterval(()=>{if(document.visibilityState==='visible')refreshTasksFromRealtime();},20000);
+  .on('postgres_changes',{event:'*',schema:'public',table:'task_notification_preferences',filter:'user_id=eq.'+authUser.id},()=>syncTaskNotificationPreferences({uploadLegacy:false}).catch(error=>console.warn('Notification preference sync failed:',error)))
+  .on('postgres_changes',{event:'INSERT',schema:'public',table:'app_notifications',filter:'user_id=eq.'+authUser.id},payload=>handleRealtimeAppNotification(payload.new))
+  .subscribe(status=>{if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){console.warn('Taskspace Realtime status:',status);refreshTasksFromRealtime();}if(status==='SUBSCRIBED')console.info('Taskspace Realtime connected');});
+ if(taskSyncFallback)clearInterval(taskSyncFallback);taskSyncFallback=setInterval(()=>{if(document.visibilityState==='visible')refreshTasksFromRealtime();},20000);
 }
-function refreshTasksFromRealtime(){
- if(taskRealtimeTimer)clearTimeout(taskRealtimeTimer);
- taskRealtimeTimer=setTimeout(async()=>{
-  if(taskRealtimeBusy){taskRealtimeQueued=true;return;}
-  taskRealtimeBusy=true;
-  try{
-   await syncTasksWithSupabase({uploadLocal:false});
-   checkReminders();
-   if(!document.querySelector('.modal-backdrop.open')){
-    if(document.body.dataset.page==='project')renderProject();
-    else if(document.body.dataset.page==='home')renderHome();
-    else if(document.body.dataset.page==='notifications')renderNotifications();
-   }
-  }catch(error){console.error('Taskspace realtime sync failed:',error);}
-  finally{
-   taskRealtimeBusy=false;
-   if(taskRealtimeQueued){taskRealtimeQueued=false;refreshTasksFromRealtime();}
-  }
- },250);
-}
+function refreshTasksFromRealtime(){if(taskRealtimeTimer)clearTimeout(taskRealtimeTimer);taskRealtimeTimer=setTimeout(async()=>{if(taskRealtimeBusy){taskRealtimeQueued=true;return;}taskRealtimeBusy=true;try{await syncTasksWithSupabase({uploadLocal:false});await syncTaskNotificationPreferences({uploadLegacy:false});if(!document.querySelector('.modal-backdrop.open')){if(document.body.dataset.page==='project')renderProject();else if(document.body.dataset.page==='home')renderHome();else if(document.body.dataset.page==='notifications')renderNotifications();}}catch(error){console.error('Taskspace realtime sync failed:',error);}finally{taskRealtimeBusy=false;if(taskRealtimeQueued){taskRealtimeQueued=false;refreshTasksFromRealtime();}}},250);}
 window.addEventListener('focus',()=>{if(authUser)refreshTasksFromRealtime();});
 document.addEventListener('visibilitychange',()=>{if(authUser&&document.visibilityState==='visible')refreshTasksFromRealtime();});
 
@@ -487,6 +441,9 @@ function progressOf(t,email=currentEmail()){return Number(t.progressByUser?.[ema
 function overallProgress(t){const people=t.assignees?.length?t.assignees:(t.workers||[]);if(!people.length)return Number(t.progress||0);return Math.round(people.reduce((n,e)=>n+Number(t.progressByUser?.[e]??0),0)/people.length);}
 function statusFor(t){return overallProgress(t)>=100?'done':overallProgress(t)>0?'doing':'todo';}
 function notify(title,body,taskId){notifications.unshift({id:Date.now()+Math.random(),title,body,taskId,userEmail:currentEmail(),createdAt:new Date().toISOString(),read:false});save();showBrowserNotification(title,body);}
+function mapRemoteNotification(row){return {id:row.id,title:row.title,body:row.body,taskId:row.task_id,userEmail:currentEmail(),createdAt:row.created_at,read:!!row.read_at,remote:true};}
+async function syncAppNotifications(){if(!authUser)return;const {data,error}=await taskspaceSupabase.from('app_notifications').select('id,title,body,task_id,created_at,read_at').eq('user_id',authUser.id).order('created_at',{ascending:false}).limit(100);if(error)throw error;const localOnly=notifications.filter(item=>!item.remote&&(!item.userEmail||item.userEmail===currentEmail()));notifications=[...(data||[]).map(mapRemoteNotification),...localOnly];save();}
+function handleRealtimeAppNotification(row){if(!row||row.user_id!==authUser?.id)return;if(!notifications.some(item=>item.id===row.id)){notifications.unshift(mapRemoteNotification(row));save();showNotice(row.title+' — '+row.body);}if(document.body.dataset.page==='notifications')renderNotifications();}
 function bindBackdropDismiss(){
  if(document.documentElement.dataset.backdropDismissBound==='true')return;
  document.documentElement.dataset.backdropDismissBound='true';
@@ -661,10 +618,10 @@ function renderProject(){
  $$('[data-open-reminder]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.openReminder);if(!t)return;const pref=myTaskPrefs(t),project=projects.find(p=>Number(p.id)===Number(t.projectId));$('#reminderTitle').textContent='ตั้งเวลาแจ้งเตือน: '+t.title;$('#reminderDays').value=pref.days??'inherit';$('#reminderClock').value=pref.time||project?.reminderTime||'09:00';$('#reminderModal').dataset.taskId=String(t.id);showModalStep('reminderModal','dayModal');});
  $$('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(x=>String(x.id)===b.dataset.submitTask)));
  $$('[data-personal-color]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalColor),'color',el.value);showDayTasks(selectedDay);});
- $$('[data-personal-reminder]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalReminder),'days',el.value);});
- $$('[data-personal-time]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalTime),'time',el.value);});
+ $('[data-personal-reminder]').forEach(el=>el.onchange=()=>{const id=Number(el.dataset.personalReminder);setMyTaskPref(id,'days',el.value);const task=tasks.find(item=>Number(item.id)===id);persistTaskNotificationPreference(task).catch(error=>showNotice('ซิงก์การตั้งค่าแจ้งเตือนไม่สำเร็จ: '+error.message));});
+ $('[data-personal-time]').forEach(el=>el.onchange=()=>{const id=Number(el.dataset.personalTime);setMyTaskPref(id,'time',el.value);const task=tasks.find(item=>Number(item.id)===id);persistTaskNotificationPreference(task).catch(error=>showNotice('ซิงก์เวลาแจ้งเตือนไม่สำเร็จ: '+error.message));});
  $$('[data-reset-personal-time]').forEach(el=>el.onclick=()=>{const prefs=taskPreferences[currentEmail()]?.[el.dataset.resetPersonalTime];if(prefs)delete prefs.time;save();showDayTasks(selectedDay);});
- $('#saveReminder').onclick=()=>{const t=tasks.find(x=>String(x.id)===$('#reminderModal').dataset.taskId);if(!t)return;const clock=$('#reminderClock').value||'09:00';if(!validClock(clock))return showNotice('กรุณากรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30 หรือ 18:45');setMyTaskPref(t.id,'days',$('#reminderDays').value);setMyTaskPref(t.id,'time',clock);closeModalStep('reminderModal');showNotice('บันทึกเวลาแจ้งเตือนแล้ว');};
+ $('#saveReminder').onclick=async()=>{const t=tasks.find(x=>String(x.id)===$('#reminderModal').dataset.taskId);if(!t)return;const clock=$('#reminderClock').value||'09:00';if(!validClock(clock))return showNotice('กรุณากรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30 หรือ 18:45');setMyTaskPref(t.id,'days',$('#reminderDays').value);setMyTaskPref(t.id,'time',clock);try{await persistTaskNotificationPreference(t);closeModalStep('reminderModal');showNotice('บันทึกเวลาแจ้งเตือนและซิงก์ไปยังทุกอุปกรณ์แล้ว');}catch(error){showNotice('บันทึกเวลาแจ้งเตือนไม่สำเร็จ: '+error.message);}};
 }
 function showDayTasks(date){selectedDay=date;const list=visibleTasks.filter(t=>t.date<=selectedDay&&t.deadline>=selectedDay);$('#dayTitle').textContent='งานวันที่ '+formatDate(selectedDay);$('#dayTasks').innerHTML=list.map(t=>taskDetailCard(t)).join('')||'<div class="empty">ไม่มีงานในวันนี้</div>';showModalStep('dayModal');bindDayTaskActions();}
   $$('.day').forEach(d=>d.onclick=e=>{if(e.target.closest('[data-calendar-task]'))return;showDayTasks(d.dataset.date);});
@@ -733,18 +690,16 @@ async function submitTask(t){
 function renderNotifications(){
  const inviteCards=pendingProjectInvites.map(inv=>`<article class="notification-item project-invite-notification"><span class="notification-dot"></span><div><b>คำเชิญเข้าร่วมโปรเจกต์: ${esc(inv.projectName||'โปรเจกต์')}</b><p>${esc(inv.inviterName||'สมาชิก')} เชิญคุณเข้าร่วมในบทบาท${inv.role==='admin'?'หัวหน้าคุมงาน':'สมาชิก'}</p><small>หมดอายุ ${new Date(inv.expires_at).toLocaleString('th-TH')}</small></div><button class="btn primary" data-accept-invite="${esc(inv.id)}">เข้าร่วม</button></article>`).join('');
  const ownNotifications=notifications.filter(n=>!n.userEmail||n.userEmail===currentEmail()).map(n=>`<article class="notification-item ${n.read?'read':''}"><span class="notification-dot"></span><div><b>${esc(n.title)}</b><p>${esc(n.body)}</p><small>${new Date(n.createdAt).toLocaleString('th-TH')}</small></div>${n.taskId?'<button class="text-button" data-go-task="'+n.taskId+'">เปิดงาน</button>':''}</article>`).join('');
- $('#app').innerHTML=navbar('notifications')+`<div class="layout"><main class="main"><div class="page-head"><div><div class="eyebrow">กิจกรรม</div><h1 class="page-title">การแจ้งเตือน</h1><p class="sub">คำเชิญสมาชิกและการอัปเดตงาน · แจ้งเตือนระบบเมื่อ Taskspace เปิดอยู่ (รวมถึงตอนอยู่เบื้องหลัง)</p></div><div class="notification-actions"><button class="btn" id="enableBrowserNotifications">เปิดแจ้งเตือนบนอุปกรณ์นี้</button><button class="btn" id="readAll">อ่านทั้งหมด</button></div></div><div class="notification-list">${inviteCards}${ownNotifications||(!inviteCards?'<div class="empty">ยังไม่มีการแจ้งเตือน</div>':'')}</div></main></div>`;
- bindNav();$('#enableBrowserNotifications').onclick=enableBrowserNotifications;$('#readAll').onclick=()=>{notifications.filter(n=>!n.userEmail||n.userEmail===currentEmail()).forEach(n=>n.read=true);save();renderNotifications();};
- $$('[data-accept-invite]').forEach(button=>button.onclick=async()=>{button.disabled=true;button.textContent='กำลังเข้าร่วม...';try{await callProjectInvitations({action:'accept_pending',invitationId:button.dataset.acceptInvite});pendingProjectInvites=pendingProjectInvites.filter(inv=>inv.id!==button.dataset.acceptInvite);await syncProjectsWithSupabase();for(const project of projects.filter(item=>!item.deletedAt&&item.supabaseId)){try{await syncProjectMembers(project,project.id);}catch(_){}}await syncTasksWithSupabase();startTaskRealtime();save();renderNotifications();showNotice('เข้าร่วมโปรเจกต์แล้ว');}catch(error){showNotice('เข้าร่วมไม่สำเร็จ: '+error.message);button.disabled=false;button.textContent='เข้าร่วม';}});
- $$('[data-go-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.goTask);if(t)location.href='project.html?id='+t.projectId+'&task='+t.id;});
+ $('#app').innerHTML=navbar('notifications')+`<div class="layout"><main class="main"><div class="page-head"><div><div class="eyebrow">กิจกรรม</div><h1 class="page-title">การแจ้งเตือน</h1><p class="sub">แจ้งเตือนใน Taskspace และ Push ไปยังอุปกรณ์ที่ลงทะเบียน</p></div><div class="notification-actions"><button class="btn" id="enableBrowserNotifications">เปิด Push บนอุปกรณ์นี้</button><button class="btn" id="testPushNotification">ทดสอบ Push</button><button class="btn" id="readAll">อ่านทั้งหมด</button></div></div><div class="notification-list">${inviteCards}${ownNotifications||(!inviteCards?'<div class="empty">ยังไม่มีการแจ้งเตือน</div>':'')}</div></main></div>`;
+ bindNav();$('#enableBrowserNotifications').onclick=enableBrowserNotifications;$('#testPushNotification').onclick=sendPushTestNotification;
+ $('#readAll').onclick=async()=>{notifications.filter(n=>!n.userEmail||n.userEmail===currentEmail()).forEach(n=>n.read=true);const {error}=await taskspaceSupabase.from('app_notifications').update({read_at:new Date().toISOString()}).eq('user_id',authUser.id).is('read_at',null);if(error)showNotice('อัปเดตสถานะอ่านไม่สำเร็จ: '+error.message);save();renderNotifications();};
+ $('[data-accept-invite]').forEach(button=>button.onclick=async()=>{button.disabled=true;button.textContent='กำลังเข้าร่วม...';try{await callProjectInvitations({action:'accept_pending',invitationId:button.dataset.acceptInvite});pendingProjectInvites=pendingProjectInvites.filter(inv=>inv.id!==button.dataset.acceptInvite);await syncProjectsWithSupabase();for(const project of projects.filter(item=>!item.deletedAt&&item.supabaseId)){try{await syncProjectMembers(project,project.id);}catch(_){}}await syncTasksWithSupabase();startTaskRealtime();save();renderNotifications();showNotice('เข้าร่วมโปรเจกต์แล้ว');}catch(error){showNotice('เข้าร่วมไม่สำเร็จ: '+error.message);button.disabled=false;button.textContent='เข้าร่วม';}});
+ $('[data-go-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.goTask||String(x.supabaseId)===b.dataset.goTask);if(t)location.href='project.html?id='+t.projectId+'&task='+t.id;});
 }
-
-function checkReminders(){
- const now=new Date(),today=todayISO();tasks.forEach(t=>{if(!canSeeTask(t)||statusFor(t)==='done')return;const pref=myTaskPrefs(t);const configured=pref.days==='none'?'NaN':(pref.days==='inherit'||pref.days==null?t.reminder:pref.days);const days=Number(configured);if(!Number.isFinite(days))return;const target=new Date(t.deadline+'T00:00:00');target.setDate(target.getDate()-days);if(dateISO(target)!==today)return;const project=projects.find(p=>Number(p.id)===Number(t.projectId));const clock=pref.time||project?.reminderTime||'09:00',parts=clock.split(':').map(Number);if(now.getHours()*60+now.getMinutes()<parts[0]*60+parts[1])return;const key='reminder-'+t.id+'-'+currentEmail()+'-'+today;if(read(key,false))return;write(key,true);notify('ใกล้ถึงกำหนดส่ง',`งาน "${t.title}" ครบกำหนด ${t.deadline}`,t.id);});
-}
+function checkReminders(){ /* Reminder delivery is server-scheduled; clients receive Realtime and Web Push. */ }
 function renderUser(){
- $('#app').innerHTML=navbar('user')+'<div class="layout profile-layout"><main class="main profile-main"><div class="page-head"><div><div class="eyebrow">บัญชีผู้ใช้</div><h1 class="page-title">โปรไฟล์</h1></div></div><form class="profile-card" id="profileForm"><div class="profile-top"><button type="button" class="big-avatar avatar-upload-trigger" id="profileAvatarButton" aria-label="เปลี่ยนรูปโปรไฟล์">'+avatarMarkup(profile.name,profile.photo,'profile-avatar-image')+'</button><div><h2>'+esc(profile.name)+'</h2><p class="sub">'+esc(profile.email)+'</p><p class="theme-help">กดที่รูปเพื่อเปลี่ยนรูปโปรไฟล์ (สูงสุด 5 MB)</p></div><input type="file" id="profileAvatarInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div><div class="field"><label>ชื่อ</label><input name="name" required maxlength="80" value="'+esc(profile.name)+'"></div><div class="field"><label>อีเมล (แก้ไขผ่านระบบยืนยันอีเมล)</label><input type="email" value="'+esc(profile.email)+'" disabled></div><button class="btn primary">บันทึกการเปลี่ยนแปลง</button></form><section class="profile-card theme-card" id="settings"><div class="theme-card-heading"><div><div class="eyebrow">การแสดงผล</div><h2>ธีมของ Taskspace</h2><p class="sub">เลือกโทนสีที่ใช้กับทุกหน้า</p></div><span class="theme-preview" aria-hidden="true"></span></div><div class="field"><label for="themeSelect">ธีม</label><select id="themeSelect"><option value="dark" '+(themePreference==='dark'?'selected':'')+'>Dark — มืด</option><option value="light" '+(themePreference==='light'?'selected':'')+'>Light — สว่าง</option><option value="system" '+(themePreference==='system'?'selected':'')+'>System — ตามอุปกรณ์</option></select></div><p class="theme-help">มีผลกับทุกหน้า รวมถึงหน้าโหลดและหน้าเข้าสู่ระบบ</p></section><section class="profile-card theme-card notification-test-card"><div class="theme-card-heading"><div><div class="eyebrow">ทดสอบระบบ</div><h2>ทดสอบการแจ้งเตือน</h2><p class="sub">ส่งการแจ้งเตือนผ่านเบราว์เซอร์ทุก 1 นาที ขณะเปิดหน้านี้</p></div></div><div class="notification-test-actions"><button type="button" class="btn primary" id="minuteNotificationTestToggle">เริ่มทดสอบทุก 1 นาที</button><span id="minuteNotificationTestStatus" class="theme-help" role="status">ปิดโหมดทดสอบอยู่</span></div><p class="theme-help">ต้องอนุญาตการแจ้งเตือนก่อน การทดสอบจะหยุดเมื่อกดหยุดหรือออกจากหน้าโปรไฟล์ และไม่ใช่ Push Notification เมื่อปิดเบราว์เซอร์</p></section></main></div>';
- bindNav();$('#minuteNotificationTestToggle').onclick=toggleMinuteNotificationTest;$('#profileAvatarButton').onclick=()=>$('#profileAvatarInput').click();$('#profileAvatarInput').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;const button=$('#profileAvatarButton');button.disabled=true;try{await uploadProfileAvatar(file);renderUser();showNotice('เปลี่ยนรูปโปรไฟล์แล้ว');}catch(error){showNotice('อัปโหลดรูปไม่สำเร็จ: '+error.message);}finally{if($('#profileAvatarButton'))$('#profileAvatarButton').disabled=false;}};$('#profileForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),name=String(f.get('name')||'').trim();if(!name)return showNotice('กรุณากรอกชื่อ');const {error}=await taskspaceSupabase.from('profiles').update({display_name:name}).eq('id',authUser.id);if(error)return showNotice(error.message);profile={...profile,name};save();renderUser();showNotice('บันทึกโปรไฟล์แล้ว');};
+ $('#app').innerHTML=navbar('user')+'<div class="layout profile-layout"><main class="main profile-main"><div class="page-head"><div><div class="eyebrow">บัญชีผู้ใช้</div><h1 class="page-title">โปรไฟล์</h1></div></div><form class="profile-card" id="profileForm"><div class="profile-top"><button type="button" class="big-avatar avatar-upload-trigger" id="profileAvatarButton" aria-label="เปลี่ยนรูปโปรไฟล์">'+avatarMarkup(profile.name,profile.photo,'profile-avatar-image')+'</button><div><h2>'+esc(profile.name)+'</h2><p class="sub">'+esc(profile.email)+'</p><p class="theme-help">กดที่รูปเพื่อเปลี่ยนรูปโปรไฟล์ (สูงสุด 5 MB)</p></div><input type="file" id="profileAvatarInput" accept="image/png,image/jpeg,image/webp,image/gif" hidden></div><div class="field"><label>ชื่อ</label><input name="name" required maxlength="80" value="'+esc(profile.name)+'"></div><div class="field"><label>อีเมล (แก้ไขผ่านระบบยืนยันอีเมล)</label><input type="email" value="'+esc(profile.email)+'" disabled></div><button class="btn primary">บันทึกการเปลี่ยนแปลง</button></form><section class="profile-card theme-card" id="settings"><div class="theme-card-heading"><div><div class="eyebrow">การแสดงผล</div><h2>ธีมของ Taskspace</h2><p class="sub">เลือกโทนสีที่ใช้กับทุกหน้า</p></div><span class="theme-preview" aria-hidden="true"></span></div><div class="field"><label for="themeSelect">ธีม</label><select id="themeSelect"><option value="dark" '+(themePreference==='dark'?'selected':'')+'>Dark — มืด</option><option value="light" '+(themePreference==='light'?'selected':'')+'>Light — สว่าง</option><option value="system" '+(themePreference==='system'?'selected':'')+'>System — ตามอุปกรณ์</option></select></div><p class="theme-help">มีผลกับทุกหน้า รวมถึงหน้าโหลดและหน้าเข้าสู่ระบบ</p></section><section class="profile-card theme-card notification-test-card"><div class="theme-card-heading"><div><div class="eyebrow">การแจ้งเตือน</div><h2>Push Notification</h2><p class="sub">ลงทะเบียนอุปกรณ์นี้เพื่อรับแจ้งเตือนแม้ไม่ได้เปิดหน้า Taskspace</p></div></div><div class="notification-test-actions"><button type="button" class="btn primary" id="enablePushOnProfile">เปิด Push บนอุปกรณ์นี้</button><button type="button" class="btn" id="testPushOnProfile">ทดสอบ Push</button></div><p id="pushDeviceStatus" class="theme-help" role="status">ต้องเปิดใช้งานแยกในแต่ละอุปกรณ์และอนุญาตการแจ้งเตือน</p></section></main></div>';
+ bindNav();$('#enablePushOnProfile').onclick=enableBrowserNotifications;$('#testPushOnProfile').onclick=sendPushTestNotification;$('#profileAvatarButton').onclick=()=>$('#profileAvatarInput').click();$('#profileAvatarInput').onchange=async e=>{const file=e.target.files?.[0];if(!file)return;const button=$('#profileAvatarButton');button.disabled=true;try{await uploadProfileAvatar(file);renderUser();showNotice('เปลี่ยนรูปโปรไฟล์แล้ว');}catch(error){showNotice('อัปโหลดรูปไม่สำเร็จ: '+error.message);}finally{if($('#profileAvatarButton'))$('#profileAvatarButton').disabled=false;}};$('#profileForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),name=String(f.get('name')||'').trim();if(!name)return showNotice('กรุณากรอกชื่อ');const {error}=await taskspaceSupabase.from('profiles').update({display_name:name}).eq('id',authUser.id);if(error)return showNotice(error.message);profile={...profile,name};save();renderUser();showNotice('บันทึกโปรไฟล์แล้ว');};
  $('#themeSelect').onchange=e=>{themePreference=e.target.value;localStorage.setItem('taskspace_theme_preference',themePreference);write('ts_theme',themePreference);applyTheme();showNotice('เปลี่ยนธีมแล้ว');};
 }
 function authErrorMessage(error){
@@ -830,7 +785,7 @@ async function bootTaskspace(){
   try{await syncProjectMembers(project,project.id);}
   catch(memberError){console.error('Taskspace member sync failed:',memberError);}
  }
- try{await syncTasksWithSupabase();}
+ try{await syncTasksWithSupabase();await syncTaskNotificationPreferences();await syncAppNotifications();}
  catch(taskSyncError){console.error('Taskspace task sync failed:',taskSyncError);showNotice('ซิงก์งานกับเซิร์ฟเวอร์ไม่สำเร็จ: '+taskSyncError.message);}
  startTaskRealtime();
  await refreshPendingProjectInvites(true);
@@ -840,9 +795,6 @@ async function bootTaskspace(){
  else if(page==='notifications')renderNotifications();
  else if(page==='user')renderUser();
  else location.replace('index.html');
- // Reminder checks must run on every authenticated page, not only Home/Project.
- checkReminders();
- setInterval(checkReminders,15000);
  setInterval(refreshPendingProjectInvites,60000);
 }
 applyTheme();
