@@ -604,7 +604,7 @@ function renderProject(){
   $('#copyInviteLink')?.addEventListener('click',async()=>{try{await navigator.clipboard.writeText(createdInviteUrl);showNotice('คัดลอกลิงก์แล้ว');}catch(_){const input=$('#inviteLinkUrl');input?.select();showNotice('คัดลอกอัตโนมัติไม่ได้ กรุณาคัดลอกลิงก์จากช่องนี้');}});
   $('#createInviteLink')?.addEventListener('click',async()=>{const button=$('#createInviteLink');if(!isProjectManager(id))return showNotice('เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้น');button.disabled=true;button.textContent='กำลังสร้างลิงก์...';try{const result=await callProjectInvitations({action:'create_link',projectId:project.supabaseId,maxUses:Number($('#inviteLinkUses').value),expiresInDays:Number($('#inviteLinkExpiry').value)});createdInviteUrl=result.inviteUrl;const data=await syncProjectMembers(project,id);pendingInvitations=data.invitations||[];inviteLinks=data.inviteLinks||[];renderMembers();showNotice('สร้างลิงก์เชิญแล้ว');}catch(error){showNotice('สร้างลิงก์เชิญไม่สำเร็จ: '+error.message);}finally{const current=$('#createInviteLink');if(current){current.disabled=false;current.textContent='สร้างลิงก์เชิญ';}}});
   $$('[data-revoke-link]').forEach(button=>button.onclick=async()=>{try{await callProjectInvitations({action:'revoke_link',projectId:project.supabaseId,linkId:button.dataset.revokeLink});const data=await syncProjectMembers(project,id);pendingInvitations=data.invitations||[];inviteLinks=data.inviteLinks||[];renderMembers();showNotice('ยกเลิกลิงก์เชิญแล้ว');}catch(error){showNotice('ยกเลิกลิงก์ไม่สำเร็จ: '+error.message);}});
-  $('[data-member-role]').forEach(select=>select.onchange=async()=>{
+  $$('[data-member-role]').forEach(select=>select.onchange=async()=>{
    const previous=select.dataset.currentRole||select.value;
    try{
     select.disabled=true;
@@ -617,7 +617,7 @@ function renderProject(){
     showNotice('เปลี่ยนบทบาทไม่สำเร็จ: '+error.message);
    }finally{select.disabled=false;}
   });
-  $('[data-remove-member]').forEach(button=>button.onclick=async()=>{
+  $$('[data-remove-member]').forEach(button=>button.onclick=async()=>{
    if(!isProjectManager(id))return showNotice('เฉพาะผู้ดูแลโปรเจกต์เท่านั้น');
    try{await callProjectInvitations({action:'remove',projectId:project.supabaseId,userId:button.dataset.removeMember});const data=await syncProjectMembers(project,id);pendingInvitations=data.invitations||[];inviteLinks=data.inviteLinks||[];renderMembers();showNotice('นำสมาชิกออกแล้ว');}
    catch(error){showNotice('นำสมาชิกออกไม่สำเร็จ: '+error.message);}
