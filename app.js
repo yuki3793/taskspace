@@ -155,11 +155,13 @@ async function persistTaskToSupabase(task,project,identityMaps){
  const participantRows=[...rolesByUser.entries()].map(([user_id,roles])=>({task_id:taskId,user_id,roles:[...roles]}));
  const {error:participantError}=await taskspaceSupabase.from('task_participants').upsert(participantRows,{onConflict:'task_id,user_id'});
  if(participantError)throw participantError;
- const ownProgress=task.progressByUser?.[currentEmail()];
- if(ownProgress!==undefined&&rolesByUser.has(authUser.id)){
-  const {error}=await taskspaceSupabase.from('task_progress').upsert({
-   task_id:taskId,user_id:authUser.id,progress:Math.max(0,Math.min(100,Number(ownProgress)||0)),updated_at:new Date().toISOString()
-  },{onConflict:'task_id,user_id'});
+ const progressRows=Object.entries(task.progressByUser||{}).map(([email,value])=>{
+  const userId=emailToUser.get(String(email).toLowerCase());
+  if(!userId||!rolesByUser.has(userId))return null;
+  return {task_id:taskId,user_id:userId,progress:Math.max(0,Math.min(100,Number(value)||0)),updated_at:new Date().toISOString()};
+ }).filter(Boolean);
+ if(progressRows.length){
+  const {error}=await taskspaceSupabase.from('task_progress').upsert(progressRows,{onConflict:'task_id,user_id'});
   if(error)throw error;
  }
  return taskId;
