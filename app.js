@@ -327,29 +327,43 @@ async function updateOwnTaskProgress(task,value){
   throw error;
  }
 }
-let taskRealtimeChannel=null,taskRealtimeTimer=null,taskRealtimeBusy=false;
+let taskRealtimeChannel=null,taskRealtimeTimer=null,taskRealtimeBusy=false,taskRealtimeQueued=false,taskSyncFallback=null;
 function startTaskRealtime(){
  if(taskRealtimeChannel){taskspaceSupabase.removeChannel(taskRealtimeChannel);taskRealtimeChannel=null;}
  taskRealtimeChannel=taskspaceSupabase.channel('taskspace-shared-tasks-'+authUser.id)
   .on('postgres_changes',{event:'*',schema:'public',table:'tasks'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'task_participants'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'task_progress'},()=>refreshTasksFromRealtime())
-  .subscribe(status=>{if(status==='CHANNEL_ERROR'||status==='TIMED_OUT')console.warn('Taskspace Realtime status:',status);});
+  .subscribe(status=>{
+   if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){console.warn('Taskspace Realtime status:',status);refreshTasksFromRealtime();}
+   if(status==='SUBSCRIBED')console.info('Taskspace Realtime connected');
+  });
+ if(taskSyncFallback)clearInterval(taskSyncFallback);
+ // Realtime is the fast path; polling is the recovery path for sleeping tabs or dropped sockets.
+ taskSyncFallback=setInterval(()=>{if(document.visibilityState==='visible')refreshTasksFromRealtime();},20000);
 }
 function refreshTasksFromRealtime(){
  if(taskRealtimeTimer)clearTimeout(taskRealtimeTimer);
  taskRealtimeTimer=setTimeout(async()=>{
-  if(taskRealtimeBusy)return;
+  if(taskRealtimeBusy){taskRealtimeQueued=true;return;}
   taskRealtimeBusy=true;
   try{
    await syncTasksWithSupabase({uploadLocal:false});
-   if(document.querySelector('.modal-backdrop.open'))return;
-   if(document.body.dataset.page==='project')renderProject();
-   else if(document.body.dataset.page==='home')renderHome();
+   checkReminders();
+   if(!document.querySelector('.modal-backdrop.open')){
+    if(document.body.dataset.page==='project')renderProject();
+    else if(document.body.dataset.page==='home')renderHome();
+    else if(document.body.dataset.page==='notifications')renderNotifications();
+   }
   }catch(error){console.error('Taskspace realtime sync failed:',error);}
-  finally{taskRealtimeBusy=false;}
- },350);
+  finally{
+   taskRealtimeBusy=false;
+   if(taskRealtimeQueued){taskRealtimeQueued=false;refreshTasksFromRealtime();}
+  }
+ },250);
 }
+window.addEventListener('focus',()=>{if(authUser)refreshTasksFromRealtime();});
+document.addEventListener('visibilitychange',()=>{if(authUser&&document.visibilityState==='visible')refreshTasksFromRealtime();});
 
 async function syncProjectFavorite(project){
  if(!authUser||!project.supabaseId)return;
@@ -821,12 +835,14 @@ async function bootTaskspace(){
  startTaskRealtime();
  await refreshPendingProjectInvites(true);
  save();
- if(page==='home'){renderHome();checkReminders();}
- else if(page==='project'){renderProject();checkReminders();}
+ if(page==='home')renderHome();
+ else if(page==='project')renderProject();
  else if(page==='notifications')renderNotifications();
  else if(page==='user')renderUser();
  else location.replace('index.html');
- if(page==='home'||page==='project')setInterval(checkReminders,60000);
+ // Reminder checks must run on every authenticated page, not only Home/Project.
+ checkReminders();
+ setInterval(checkReminders,15000);
  setInterval(refreshPendingProjectInvites,60000);
 }
 applyTheme();
