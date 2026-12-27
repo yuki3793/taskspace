@@ -7,6 +7,9 @@ const write = (key, value) => localStorage.setItem(scopedStorageKey(key), JSON.s
 let authUser=null;
 const todayISO = () => { const d=new Date(); return dateISO(d); };
 const dateISO = d => `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+const formatDate = iso => {const m=String(iso||'').match(/^(\d{4})-(\d{2})-(\d{2})$/);return m?`${m[3]}/${m[2]}/${m[1].slice(-2)}`:'';};
+const parseDisplayDate = value => {const m=String(value||'').trim().match(/^(\d{1,2})[\/.-](\d{1,2})[\/.-](\d{2}|\d{4})$/);if(!m)return '';const day=Number(m[1]),month=Number(m[2]);let year=Number(m[3]);if(m[3].length===2)year+=year>=70?1900:2000;const d=new Date(year,month-1,day);return d.getFullYear()===year&&d.getMonth()===month-1&&d.getDate()===day?dateISO(d):'';};
+const validClock = value => /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(String(value||''));
 function shiftDate(n){const d=new Date();d.setDate(d.getDate()+n);return dateISO(d);}
 const demoProjectDefinitions=[
  {name:'Website redesign',desc:'ออกแบบและพัฒนาเว็บไซต์จัดการงาน'},
@@ -124,9 +127,7 @@ async function persistTaskToSupabase(task,project,identityMaps){
   status:statusFor(task),
   priority:'medium',
   start_date:task.date||null,
-  start_time:task.startTime||null,
   due_date:task.deadline||null,
-  due_time:task.dueTime||null,
   assignee_id:assigneeIds[0]||null,
   color:task.color||'#2878e5',
   reminder_days:taskReminderDays(task.reminder)
@@ -191,7 +192,7 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
   }
  }
  const {data:remoteTasks,error:taskError}=await taskspaceSupabase.from('tasks')
-  .select('id,project_id,title,description,status,start_date,start_time,due_date,due_time,assignee_id,created_by,color,reminder_days,updated_at')
+  .select('id,project_id,title,description,status,start_date,due_date,assignee_id,created_by,color,reminder_days,updated_at')
   .in('project_id',projectIds).is('deleted_at',null).order('created_at');
  if(taskError)throw taskError;
  const taskIds=(remoteTasks||[]).map(task=>task.id);
@@ -240,9 +241,7 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
    title:row.title,
    desc:row.description||'',
    date:row.start_date||row.due_date||todayISO(),
-   startTime:row.start_time||'09:00',
    deadline:row.due_date||row.start_date||todayISO(),
-   dueTime:row.due_time||'17:00',
    taskManager,
    assignees,
    workers,
