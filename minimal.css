@@ -68,6 +68,5 @@ input:focus,select:focus,textarea:focus{outline:3px solid color-mix(in srgb,var(
 }
 
 /* Multi-manager task selector */
-#taskForm select[name="taskManager"]{min-height:104px;padding:8px 10px;border-radius:10px;background:var(--minimal-surface);}
-#taskForm select[name="taskManager"] option{padding:7px 9px;border-radius:5px;}
+#taskManagerChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;}
 #taskManagerHelp{display:block;margin-top:6px;color:var(--minimal-muted);font-size:12px;line-height:1.5}
