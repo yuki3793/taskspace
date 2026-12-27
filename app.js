@@ -636,13 +636,25 @@ function renderProject(){
   finally{button.disabled=false;button.textContent='ส่งคำเชิญ';}
  };
  $('#prevMonth').onclick=()=>{viewDate=new Date(year,month-1,1);renderProject();};$('#nextMonth').onclick=()=>{viewDate=new Date(year,month+1,1);renderProject();};$('#todayBtn').onclick=()=>{viewDate=new Date();renderProject();};
- let memberOptions=projectMembersFor(id);
- function refreshProjectActionContext(){memberOptions=projectMembersFor(id);managerSelect.innerHTML=memberOptions.map(m=>'<option value="'+esc(m.email)+'">'+esc(m.name)+' · '+esc(m.email)+'</option>').join('');}
- function renderChoices(container,name,selected=[]){const host=$(container);host.innerHTML=memberOptions.map(m=>`<label class="choice-item"><input type="checkbox" name="${name}" value="${esc(m.email)}" ${selected.map(x=>x.toLowerCase()).includes(m.email.toLowerCase())?'checked':''}><span>${esc(m.name)} <small>${esc(m.email)}</small></span></label>`).join('')||'<small>เพิ่มสมาชิกโปรเจกต์ก่อน</small>';if(name==='assignees')$$('input[name="assignees"]',host).forEach(input=>input.addEventListener('change',()=>{const worker=$$('input[name="workers"]').find(item=>item.value.toLowerCase()===input.value.toLowerCase());if(worker)worker.checked=input.checked;}));}
+ let memberOptions=projectMembersFor(id),choiceMarkupVersion=0,renderedChoiceVersion=-1,colorPickerSignature='';
+ function refreshProjectActionContext(){memberOptions=projectMembersFor(id);choiceMarkupVersion++;managerSelect.innerHTML=memberOptions.map(m=>'<option value="'+esc(m.email)+'">'+esc(m.name)+' · '+esc(m.email)+'</option>').join('');}
+ function renderChoices(container,name,selected=[]){
+  const host=$(container),selectedSet=new Set(selected.map(x=>String(x).toLowerCase()));
+  if(renderedChoiceVersion!==choiceMarkupVersion){
+   const makeOptions=field=>memberOptions.map(m=>`<label class="choice-item"><input type="checkbox" name="${field}" value="${esc(m.email)}"><span>${esc(m.name)} <small>${esc(m.email)}</small></span></label>`).join('')||'<small>เพิ่มสมาชิกโปรเจกต์ก่อน</small>';
+   $('#assigneeChoices').innerHTML=makeOptions('assignees');$('#workerChoices').innerHTML=makeOptions('workers');renderedChoiceVersion=choiceMarkupVersion;
+  }
+  $('input[name="'+name+'"]',host).forEach(input=>{input.checked=selectedSet.has(input.value.toLowerCase());});
+ }
  function renderColorPicker(selected='#2878e5'){
- const recent=recentColors.slice(0,4);$('#colorPicker').innerHTML=`<div class="recent-color-row"><b>ใช้ล่าสุด</b>${recent.map(c=>`<button type="button" class="color-swatch ${c===selected?'selected':''}" data-pick-color="${c}" style="--swatch:${c}" title="${c}"></button>`).join('')||'<small>ยังไม่มี</small>'}</div><div class="standard-color-grid">${palette.map(c=>`<button type="button" class="color-swatch ${c===selected?'selected':''}" data-pick-color="${c}" style="--swatch:${c}" title="${c}"></button>`).join('')}</div><div class="field color-wheel-field"><label>วงล้อสี / สีที่กำหนดเอง</label><input type="color" id="customColor" value="${selected}"></div>`;
- $$('[data-pick-color]').forEach(b=>b.onclick=()=>setColor(b.dataset.pickColor));
- $('#customColor').oninput=e=>setColor(e.target.value);
+  const recent=recentColors.slice(0,4),signature=recent.join('|')+'::'+palette.join('|');
+  if(colorPickerSignature!==signature){
+   $('#colorPicker').innerHTML=`<div class="recent-color-row"><b>ใช้ล่าสุด</b>${recent.map(c=>`<button type="button" class="color-swatch" data-pick-color="${c}" style="--swatch:${c}" title="${c}"></button>`).join('')||'<small>ยังไม่มี</small>'}</div><div class="standard-color-grid">${palette.map(c=>`<button type="button" class="color-swatch" data-pick-color="${c}" style="--swatch:${c}" title="${c}"></button>`).join('')}</div><div class="field color-wheel-field"><label>วงล้อสี / สีที่กำหนดเอง</label><input type="color" id="customColor"></div>`;
+   $('[data-pick-color]').forEach(b=>b.onclick=()=>setColor(b.dataset.pickColor));
+   $('#customColor').oninput=e=>setColor(e.target.value);colorPickerSignature=signature;
+  }
+  $('[data-pick-color]').forEach(b=>b.classList.toggle('selected',b.dataset.pickColor.toLowerCase()===String(selected).toLowerCase()));
+  $('#customColor').value=selected;
  }
  function setColor(c){$('#taskForm').elements.color.value=c;$$('[data-pick-color]').forEach(b=>b.classList.toggle('selected',b.dataset.pickColor.toLowerCase()===String(c).toLowerCase()));const pickerColor=$('#customColor');if(pickerColor)pickerColor.value=c;}
  let editingTask=null;
