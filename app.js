@@ -892,7 +892,10 @@ async function bootTaskspace(){
  }
  if(profileError){showNotice('โหลดข้อมูลจากฐานข้อมูลไม่สำเร็จ: '+profileError.message+' — ตรวจสอบอินเทอร์เน็ตและสถานะ Supabase แล้วลองใหม่');return;}
  const profileRow=profileResult;
- profile={name:profileRow?.display_name||authUser.user_metadata?.display_name||authUser.email?.split('@')[0]||'ผู้ใช้งาน',email:authUser.email||'',photo:profileRow?.avatar_url||authUser.user_metadata?.avatar_url||profile.photo||''};try{await syncProjectsWithSupabase();}catch(syncError){console.error('Taskspace project sync failed:',syncError);showNotice('ซิงก์โปรเจกต์กับ Supabase ไม่สำเร็จ ข้อมูลในเครื่องยังอยู่: '+syncError.message);}
+ profile={name:profileRow?.display_name||authUser.user_metadata?.display_name||authUser.email?.split('@')[0]||'ผู้ใช้งาน',email:authUser.email||'',photo:profileRow?.avatar_url||authUser.user_metadata?.avatar_url||profile.photo||''};
+ // The profile page only needs the authenticated profile row. Render it before unrelated project/task sync.
+ if(page==='user'){renderUser();return;}
+ try{await syncProjectsWithSupabase();}catch(syncError){console.error('Taskspace project sync failed:',syncError);showNotice('ซิงก์โปรเจกต์กับ Supabase ไม่สำเร็จ ข้อมูลในเครื่องยังอยู่: '+syncError.message);}
  const inviteParams=new URLSearchParams(location.search);
  const inviteToken=inviteParams.get('invite')||sessionStorage.getItem('ts_pending_project_invite');
  const inviteLinkToken=inviteParams.get('invite_link')||sessionStorage.getItem('ts_pending_project_invite_link');
