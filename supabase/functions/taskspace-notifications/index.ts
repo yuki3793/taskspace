@@ -121,6 +121,8 @@ async function sendPendingDeliveries(newNotifications: any[] = []) {
       continue;
     }
     const payload = JSON.stringify({
+      id: notification.id,
+      tag: 'taskspace-push-' + notification.id,
       title: notification.title,
       body: notification.body,
       taskId: notification.task_id,
