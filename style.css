@@ -441,13 +441,3 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 .notification-test-card .notification-test-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0 8px}
 .notification-test-card #minuteNotificationTestStatus{margin:0}
 @media(max-width:520px){.notification-test-card .notification-test-actions{align-items:stretch;flex-direction:column}.notification-test-card .notification-test-actions .btn{width:100%}}
-
-
-/* Persistent collapse control for the shared To-do sidebar */
-.side-collapse-toggle{display:flex;align-items:center;justify-content:center;width:100%;min-height:36px;margin:0 0 14px;padding:8px 12px;border:1px solid var(--line);border-radius:9px;background:var(--card);color:var(--text);font:inherit;font-size:12px;font-weight:600;cursor:pointer}
-.side-collapse-toggle:hover{border-color:var(--blue);color:var(--blue)}
-.layout.side-collapsed{grid-template-columns:minmax(0,1fr)}
-.layout.side-collapsed>.side{position:fixed;top:auto;right:16px;bottom:20px;z-index:30;width:auto;max-width:220px;padding:0;border:0;background:transparent}
-.layout.side-collapsed>.side>.side-section{display:none}
-.layout.side-collapsed>.side>.side-collapse-toggle{width:auto;min-width:156px;margin:0;box-shadow:0 8px 24px rgba(0,0,0,.16)}
-@media(max-width:850px){.layout.side-collapsed>.side{top:auto;right:12px;bottom:16px}}
