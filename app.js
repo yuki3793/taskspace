@@ -602,7 +602,6 @@ function renderProject(){
  <div class="modal-backdrop" id="submitModal"><section class="modal celebration-modal"><div class="celebration-mark">✓</div><h2>ยินดีด้วย!</h2><p id="submitMessage">ส่งงานเรียบร้อยแล้ว</p><div class="form-actions"><button class="btn primary" id="closeSubmit">ตกลง</button></div></section></div>
  <div class="modal-backdrop" id="dayModal"><section class="modal"><h2 id="dayTitle">งานในวันนี้</h2><div id="dayTasks"></div><div class="form-actions"><button class="btn" id="closeDay">ปิด</button><button class="btn primary" id="addDayTask">＋ เพิ่มงานวันนี้</button></div></section></div><div class="modal-backdrop" id="reminderModal"><section class="modal"><h2 id="reminderTitle">ตั้งเวลาแจ้งเตือน</h2><p>ตั้งค่าเฉพาะบัญชีของคุณ</p><div class="field"><label>แจ้งเตือน</label><select id="reminderDays"><option value="none">ไม่แจ้งเตือน</option><option value="inherit">ใช้ค่าเริ่มต้นจากหัวหน้างาน</option><option value="0">วันครบกำหนด</option><option value="1">ก่อน 1 วัน</option><option value="3">ก่อน 3 วัน</option><option value="7">ก่อน 7 วัน</option></select></div><div class="field"><label>เวลาแจ้งเตือน</label><input type="text" id="reminderClock" inputmode="text" maxlength="5" data-clock-entry placeholder="HH:MM" pattern="(?:[01]\\d|2[0-3]):[0-5]\\d" value="09:00"></div><label class="inline-check"><input type="checkbox" id="muteTaskNotifications"> ไม่สนใจการแจ้งเตือนจากงานนี้</label><div class="form-actions"><button type="button" class="btn" id="closeReminder">กลับ</button><button type="button" class="btn primary" id="saveReminder">บันทึก</button></div></section></div>`;
  bindBackdropDismiss(); bindNav();bindSideActions();
- refreshProjectActionContext();
  let pendingInvitations=[];
  let inviteLinks=[];
  let createdInviteUrl='';
@@ -665,6 +664,7 @@ function renderProject(){
  $('#prevMonth').onclick=()=>{viewDate=new Date(year,month-1,1);renderProject();};$('#nextMonth').onclick=()=>{viewDate=new Date(year,month+1,1);renderProject();};$('#todayBtn').onclick=()=>{viewDate=new Date();renderProject();};
  let memberOptions=projectMembersFor(id),choiceMarkupVersion=0,renderedChoiceVersion=-1,colorPickerSignature='';
  function refreshProjectActionContext(){memberOptions=projectMembersFor(id);choiceMarkupVersion++;}
+ refreshProjectActionContext();
  function renderChoices(container,name,selected=[]){
   const host=$(container),selectedSet=new Set(selected.map(x=>String(x).toLowerCase()));
   if(host.dataset.choiceVersion!==String(choiceMarkupVersion)){
