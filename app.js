@@ -106,7 +106,7 @@ async function syncProjectMembers(project,localProjectId){
 
 function taskReminderDays(value){
  const days=Number(value);
- return [1,3,7].includes(days)?days:null;
+ return [0,1,3,7].includes(days)?days:null;
 }
 async function getTaskIdentityMaps(projectIds){
  const emailToUser=new Map([[currentEmail(),authUser.id]]);
