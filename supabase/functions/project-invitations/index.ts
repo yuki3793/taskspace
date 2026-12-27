@@ -61,7 +61,7 @@ async function canManageProject(admin: ReturnType<typeof createClient>, projectI
     .eq("user_id", userId)
     .maybeSingle();
   if (projectError) throw projectError;
-  return projectRole?.role === "admin";
+  return ["owner", "admin"].includes(projectRole?.role ?? "");
 }
 
 async function canViewProject(admin: ReturnType<typeof createClient>, projectId: string, userId: string) {
@@ -321,6 +321,7 @@ Deno.serve(async (req: Request) => {
         name: member.profiles?.display_name || member.email || "สมาชิก",
         avatarUrl: member.profiles?.avatar_url ?? null,
         role: member.role,
+        isPrimaryOwner: member.user_id === projectMeta.created_by,
         joinedAt: member.joined_at,
       }));
       if (!memberList.some((member) => member.userId === projectMeta.created_by)) {
@@ -335,6 +336,7 @@ Deno.serve(async (req: Request) => {
           name: ownerProfile?.display_name || ownerResult?.user?.email || "เจ้าของโปรเจกต์",
           avatarUrl: ownerProfile?.avatar_url ?? null,
           role: "owner",
+          isPrimaryOwner: true,
           joinedAt: null,
         });
       }
@@ -524,30 +526,40 @@ Deno.serve(async (req: Request) => {
       }
       const memberId = String(body.userId ?? "");
       const role = String(body.role ?? "");
-      if (!/^[0-9a-f-]{36}$/i.test(memberId) || !["admin", "member"].includes(role)) {
+      if (!/^[0-9a-f-]{36}$/i.test(memberId) || !["owner", "admin", "member"].includes(role)) {
         return json({ error: "ข้อมูลบทบาทสมาชิกไม่ถูกต้อง" }, 400);
       }
       if (memberId === user.id) {
         return json({ error: "ไม่สามารถเปลี่ยนบทบาทของบัญชีตัวเองได้" }, 400);
       }
-      if (role === "admin") {
-        const { data: project, error: projectError } = await admin
-          .from("projects").select("created_by,workspace_id").eq("id", projectId).maybeSingle();
-        if (projectError) throw projectError;
-        const { data: workspaceRole, error: workspaceError } = await admin
-          .from("workspace_members").select("role").eq("workspace_id", project?.workspace_id ?? "")
-          .eq("user_id", user.id).maybeSingle();
-        if (workspaceError) throw workspaceError;
-        if (project?.created_by !== user.id && !["owner", "admin"].includes(workspaceRole?.role ?? "")) {
-          return json({ error: "เฉพาะเจ้าของโปรเจกต์หรือผู้ดูแล Workspace เท่านั้นที่แต่งตั้งหัวหน้าคุมงานได้" }, 403);
-        }
-      }
+
+      const { data: project, error: projectError } = await admin
+        .from("projects").select("created_by,workspace_id").eq("id", projectId).maybeSingle();
+      if (projectError) throw projectError;
+      if (!project) return json({ error: "ไม่พบโปรเจกต์นี้" }, 404);
+      const isPrimaryOwner = project.created_by === user.id;
+      const { data: workspaceRole, error: workspaceError } = await admin
+        .from("workspace_members").select("role").eq("workspace_id", project.workspace_id)
+        .eq("user_id", user.id).maybeSingle();
+      if (workspaceError) throw workspaceError;
+      const isWorkspaceManager = ["owner", "admin"].includes(workspaceRole?.role ?? "");
+
       const { data: member, error: memberError } = await admin
         .from("project_members").select("role").eq("project_id", projectId).eq("user_id", memberId).maybeSingle();
       if (memberError) throw memberError;
-      if (!member || member.role === "owner") {
-        return json({ error: "ไม่พบสมาชิกหรือไม่สามารถเปลี่ยนบทบาทเจ้าของได้" }, 404);
+      if (!member || memberId === project.created_by) {
+        return json({ error: "ไม่พบสมาชิกหรือไม่สามารถเปลี่ยนบทบาทเจ้าของหลักได้" }, 404);
       }
+      if (member.role === "owner" && !isPrimaryOwner) {
+        return json({ error: "เฉพาะเจ้าของหลักเท่านั้นที่เปลี่ยนบทบาทเจ้าของร่วมได้" }, 403);
+      }
+      if (role === "owner" && !isPrimaryOwner) {
+        return json({ error: "เฉพาะเจ้าของหลักเท่านั้นที่แต่งตั้งเจ้าของร่วมได้" }, 403);
+      }
+      if (role === "admin" && !isPrimaryOwner && !isWorkspaceManager) {
+        return json({ error: "เฉพาะเจ้าของหลักหรือผู้ดูแล Workspace เท่านั้นที่แต่งตั้งหัวหน้าคุมงานได้" }, 403);
+      }
+
       const { error: updateError } = await admin.from("project_members")
         .update({ role }).eq("project_id", projectId).eq("user_id", memberId);
       if (updateError) throw updateError;
