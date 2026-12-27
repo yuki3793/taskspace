@@ -694,8 +694,8 @@ function showDayTasks(date){selectedDay=date;const list=visibleTasks.filter(t=>t
  $$('[data-open-edit]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.openEdit);if(t)openEdit(t);});
  $$('[data-progress-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.progressTask);if(!t||!canUpdateProgress(t))return showNotice('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');askNumber('ใส่เปอร์เซ็นต์ความคืบหน้าของงาน',String(progressOf(t)),async value=>{const n=Number(value);if(!Number.isInteger(n)||n<0||n>100)return showNotice('กรุณาใส่ตัวเลขตั้งแต่ 0 ถึง 100');try{await updateOwnTaskProgress(t,n);renderProject();}catch(error){showNotice('บันทึกความคืบหน้าไม่สำเร็จ: '+error.message);}});});
  $$('[data-personal-color]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalColor),'color',el.value);renderProject();});
- $$$('[data-personal-reminder]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalReminder),'days',el.value);renderProject();});
- $$$('[data-personal-time]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalTime),'time',el.value);save();});
+ $('[data-personal-reminder]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalReminder),'days',el.value);renderProject();});
+ $('[data-personal-time]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalTime),'time',el.value);save();});
  $$('[data-reset-personal-time]').forEach(el=>el.onclick=()=>{const prefs=taskPreferences[currentEmail()]?.[el.dataset.resetPersonalTime];if(prefs)delete prefs.time;save();renderProject();});
  $('#closeSubmit').onclick=()=>closeModalStep('submitModal');
  const taskParams=new URLSearchParams(location.search),urlTask=taskParams.get('task');if(urlTask){taskParams.delete('task');const cleanQuery=taskParams.toString();history.replaceState({},'',location.pathname+(cleanQuery?'?'+cleanQuery:'')+location.hash);const t=projectTasks.find(x=>String(x.id)===urlTask);if(t)openEdit(t);}
