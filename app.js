@@ -748,14 +748,13 @@ async function bootTaskspace(){
    showNotice('รับคำเชิญแล้ว แต่ไม่พบโปรเจกต์ในรายการ');
   }catch(inviteError){showNotice('รับคำเชิญไม่สำเร็จ: '+inviteError.message);}
  }
- if(page==='project'){
-  const localProjectId=Number(new URLSearchParams(location.search).get('id'))||projects[0]?.id;
-  const currentProject=projects.find(item=>Number(item.id)===Number(localProjectId)&&!item.deletedAt);
-  if(currentProject?.supabaseId){
-   try{await syncProjectMembers(currentProject,localProjectId);}
-   catch(memberError){console.error('Taskspace member sync failed:',memberError);showNotice('โหลดสมาชิกโปรเจกต์ไม่สำเร็จ: '+memberError.message);}
-  }
+ for(const project of projects.filter(item=>!item.deletedAt&&item.supabaseId)){
+  try{await syncProjectMembers(project,project.id);}
+  catch(memberError){console.error('Taskspace member sync failed:',memberError);}
  }
+ try{await syncTasksWithSupabase();}
+ catch(taskSyncError){console.error('Taskspace task sync failed:',taskSyncError);showNotice('ซิงก์งานกับเซิร์ฟเวอร์ไม่สำเร็จ: '+taskSyncError.message);}
+ startTaskRealtime();
  save();
  if(page==='home'){renderHome();checkReminders();}
  else if(page==='project'){renderProject();checkReminders();}
