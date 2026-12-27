@@ -100,7 +100,18 @@ async function getPersonalWorkspaceId(){
 }
 async function callProjectInvitations(payload){
  const {data,error}=await taskspaceSupabase.functions.invoke('project-invitations',{body:payload});
- if(error)throw new Error(error.message||'เรียกใช้ระบบคำเชิญไม่สำเร็จ');
+ if(error){
+  let detail='';
+  try{
+   const response=error.context;
+   if(response&&typeof response.clone==='function'){
+    const body=await response.clone().json();
+    detail=String(body?.error||'');
+   }
+  }catch{}
+  const status=Number(error.context?.status)||0;
+  throw new Error(detail||(status?('HTTP '+status+': '):'')+(error.message||'เรียกใช้ระบบคำเชิญไม่สำเร็จ'));
+ }
  if(data?.error)throw new Error(data.error);
  return data||{};
 }
