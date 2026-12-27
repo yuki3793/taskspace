@@ -859,10 +859,18 @@ async function bootTaskspace(){
    sessionStorage.removeItem('ts_pending_project_invite');
    sessionStorage.removeItem('ts_pending_project_invite_link');
    const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('invite');cleanUrl.searchParams.delete('invite_link');history.replaceState({},'',cleanUrl.pathname+cleanUrl.search+cleanUrl.hash);
-   await syncProjectsWithSupabase();
-   const acceptedProject=projects.find(item=>item.supabaseId===accepted.projectId);
+   let projectSyncError=null;
+   try{await syncProjectsWithSupabase();}catch(syncError){projectSyncError=syncError;console.error('Project sync after invitation failed:',syncError);}
+   let acceptedProject=projects.find(item=>item.supabaseId===accepted.projectId);
+   if(!acceptedProject){
+    const detail=await callProjectInvitations({action:'get_project',projectId:accepted.projectId});
+    if(detail.project){
+     acceptedProject={id:Date.now()+Math.floor(Math.random()*100000),supabaseId:detail.project.id,createdBy:detail.project.created_by,name:detail.project.name,desc:detail.project.description||'',deadline:detail.project.due_date||'',favorite:false};
+     projects.push(acceptedProject);save();
+    }
+   }
    if(acceptedProject){location.replace('project.html?id='+acceptedProject.id);return;}
-   showNotice('รับคำเชิญแล้ว แต่ไม่พบโปรเจกต์ในรายการ กรุณารีเฟรชหน้า');
+   throw projectSyncError||new Error('รับคำเชิญแล้ว แต่ไม่สามารถโหลดข้อมูลโปรเจกต์ได้');
   }catch(inviteError){showNotice('รับคำเชิญไม่สำเร็จ: '+inviteError.message);}
  }
  await Promise.all(projects.filter(item=>!item.deletedAt&&item.supabaseId).map(async project=>{
