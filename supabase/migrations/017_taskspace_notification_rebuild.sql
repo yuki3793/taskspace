@@ -1,6 +1,8 @@
 -- Taskspace notification rebuild: account-scoped preferences, in-app inbox and server Web Push.
 create extension if not exists pg_cron with schema pg_catalog;
 create extension if not exists pg_net with schema extensions;
+alter table public.tasks drop constraint if exists tasks_reminder_days_check;
+alter table public.tasks add constraint tasks_reminder_days_check check (reminder_days is null or reminder_days in (0,1,3,7));
 create table if not exists public.task_notification_preferences (
  user_id uuid not null references auth.users(id) on delete cascade, task_id uuid not null references public.tasks(id) on delete cascade,
  reminder_days smallint, reminder_time time not null default '09:00', timezone text not null default 'Asia/Bangkok',
