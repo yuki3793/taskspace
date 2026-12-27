@@ -604,7 +604,7 @@ function renderProject(){
   $('#createInviteLink')?.addEventListener('click',async()=>{const button=$('#createInviteLink');if(!isProjectManager(id))return showNotice('เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้น');button.disabled=true;button.textContent='กำลังสร้างลิงก์...';try{const result=await callProjectInvitations({action:'create_link',projectId:project.supabaseId,maxUses:Number($('#inviteLinkUses').value),expiresInDays:Number($('#inviteLinkExpiry').value)});createdInviteUrl=result.inviteUrl;const data=await syncProjectMembers(project,id);pendingInvitations=data.invitations||[];inviteLinks=data.inviteLinks||[];renderMembers();showNotice('สร้างลิงก์เชิญแล้ว');}catch(error){showNotice('สร้างลิงก์เชิญไม่สำเร็จ: '+error.message);}finally{const current=$('#createInviteLink');if(current){current.disabled=false;current.textContent='สร้างลิงก์เชิญ';}}});
   $$('[data-revoke-link]').forEach(button=>button.onclick=async()=>{try{await callProjectInvitations({action:'revoke_link',projectId:project.supabaseId,linkId:button.dataset.revokeLink});const data=await syncProjectMembers(project,id);pendingInvitations=data.invitations||[];inviteLinks=data.inviteLinks||[];renderMembers();showNotice('ยกเลิกลิงก์เชิญแล้ว');}catch(error){showNotice('ยกเลิกลิงก์ไม่สำเร็จ: '+error.message);}});
   $('[data-member-role]').forEach(select=>select.onchange=async()=>{
-   const previous=select.dataset.previousRole||select.value;
+   const previous=select.dataset.currentRole||select.value;
    try{
     select.disabled=true;
     await callProjectInvitations({action:'update_role',projectId:project.supabaseId,userId:select.dataset.memberRole,role:select.value});
