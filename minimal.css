@@ -51,3 +51,18 @@ input:focus,select:focus,textarea:focus{outline:3px solid color-mix(in srgb,var(
 .project-title-edit{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
 .project-title-pencil{appearance:none;border:0!important;background:transparent!important;box-shadow:none!important;padding:2px 4px!important;color:inherit;opacity:.55;line-height:1;font:inherit;font-size:.72em}
 .project-title-pencil:hover,.project-title-pencil:focus-visible{opacity:1;background:transparent!important;outline:1px solid currentColor;outline-offset:2px}
+
+
+/* Align the per-task notification mute checkbox with its label. */
+.inline-check{
+ display:flex!important;align-items:center!important;justify-content:flex-start;
+ gap:10px;width:fit-content;max-width:100%;margin:8px 0 0;
+ line-height:1.45;cursor:pointer;
+}
+.inline-check input[type="checkbox"]{
+ appearance:auto!important;-webkit-appearance:checkbox!important;
+ display:inline-block!important;flex:0 0 16px;
+ width:16px!important;height:16px!important;min-width:16px;
+ margin:0!important;padding:0!important;
+ vertical-align:middle;accent-color:var(--minimal-accent);
+}
