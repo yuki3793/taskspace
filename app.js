@@ -698,12 +698,14 @@ function showDayTasks(date){selectedDay=date;const list=visibleTasks.filter(t=>t
  }
  const savedTask=editingTask||tasks[tasks.length-1];
  const reminderClock=v.reminderTime?.value||'09:00';if(!validClock(reminderClock))return showNotice('กรุณาเลือกเวลาแจ้งเตือน');setMyTaskPref(savedTask.id,'time',reminderClock);
- try{await persistTaskToSupabase(savedTask,project);await persistTaskNotificationPreference(savedTask);}
+ try{await persistTaskToSupabase(savedTask,project);}
  catch(error){
   if(previousTask)Object.assign(editingTask,previousTask);
   else tasks=tasks.filter(task=>task!==savedTask);
   save();showNotice('ซิงก์งานไม่สำเร็จ: '+error.message);return;
  }
+ try{await persistTaskNotificationPreference(savedTask);}
+ catch(error){showNotice('บันทึกงานแล้ว แต่ซิงก์เวลาแจ้งเตือนไม่สำเร็จ: '+error.message);}
  recentColors=[data.color,...recentColors.filter(c=>c!==data.color)].slice(0,4);save();
  const returnToDay=$('#taskModal').dataset.returnModal==='dayModal';closeModalStep('taskModal',false);renderProject();if(returnToDay)document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();
  };
