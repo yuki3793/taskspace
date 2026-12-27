@@ -506,6 +506,42 @@ Deno.serve(async (req: Request) => {
       });
     }
 
+    if (action === "update_role") {
+      if (!(await canManageProject(admin, projectId, user.id))) {
+        return json({ error: "เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้น" }, 403);
+      }
+      const memberId = String(body.userId ?? "");
+      const role = String(body.role ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(memberId) || !["admin", "member"].includes(role)) {
+        return json({ error: "ข้อมูลบทบาทสมาชิกไม่ถูกต้อง" }, 400);
+      }
+      if (memberId === user.id) {
+        return json({ error: "ไม่สามารถเปลี่ยนบทบาทของบัญชีตัวเองได้" }, 400);
+      }
+      if (role === "admin") {
+        const { data: project, error: projectError } = await admin
+          .from("projects").select("created_by,workspace_id").eq("id", projectId).maybeSingle();
+        if (projectError) throw projectError;
+        const { data: workspaceRole, error: workspaceError } = await admin
+          .from("workspace_members").select("role").eq("workspace_id", project?.workspace_id ?? "")
+          .eq("user_id", user.id).maybeSingle();
+        if (workspaceError) throw workspaceError;
+        if (project?.created_by !== user.id && !["owner", "admin"].includes(workspaceRole?.role ?? "")) {
+          return json({ error: "เฉพาะเจ้าของโปรเจกต์หรือผู้ดูแล Workspace เท่านั้นที่แต่งตั้งหัวหน้าคุมงานได้" }, 403);
+        }
+      }
+      const { data: member, error: memberError } = await admin
+        .from("project_members").select("role").eq("project_id", projectId).eq("user_id", memberId).maybeSingle();
+      if (memberError) throw memberError;
+      if (!member || member.role === "owner") {
+        return json({ error: "ไม่พบสมาชิกหรือไม่สามารถเปลี่ยนบทบาทเจ้าของได้" }, 404);
+      }
+      const { error: updateError } = await admin.from("project_members")
+        .update({ role }).eq("project_id", projectId).eq("user_id", memberId);
+      if (updateError) throw updateError;
+      return json({ ok: true, role });
+    }
+
     if (action === "remove") {
       if (!(await canManageProject(admin, projectId, user.id))) {
         return json({ error: "เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้น" }, 403);
