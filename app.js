@@ -671,7 +671,7 @@ function renderProject(){
    const makeOptions=field=>memberOptions.map(m=>`<label class="choice-item"><input type="checkbox" name="${field}" value="${esc(m.email)}"><span>${esc(m.name)} <small>${esc(m.email)}</small></span></label>`).join('')||'<small>เพิ่มสมาชิกโปรเจกต์ก่อน</small>';
    host.innerHTML=makeOptions(name);host.dataset.choiceVersion=String(choiceMarkupVersion);
   }
-  $('input[name="'+name+'"]',host).forEach(input=>{input.checked=selectedSet.has(input.value.toLowerCase());});
+  $$('input[name="'+name+'"]',host).forEach(input=>{input.checked=selectedSet.has(input.value.toLowerCase());});
  }
 
  function renderColorPicker(selected='#2878e5'){
