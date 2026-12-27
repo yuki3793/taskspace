@@ -554,43 +554,18 @@ function taskCard(t,showProject=false){
  const p=projects.find(x=>Number(x.id)===Number(t.projectId));
  return `<div class="todo-item task-side-item"><div class="todo-title-row"><span class="task-color" style="background:${esc(taskColor(t))}"></span><strong>${esc(t.title)}</strong><button class="mini-icon danger-text" data-delete-task="${t.id}" title="ลบรายการ">×</button></div>${showProject&&p?'<small>'+esc(p.name)+'</small>':''}<small>กำหนดส่ง ${esc(formatDate(t.deadline)||'ไม่ระบุ')}</small><div class="side-task-actions"><button class="text-button" data-open-task="${t.id}">เปิดงาน</button></div></div>`;
 }
-function todoSidebarIsCollapsed(){
- try{return localStorage.getItem('taskspace_todo_sidebar_collapsed_v1')==='1';}catch(_){return false;}
-}
-function setTodoSidebarCollapsed(collapsed){
- try{localStorage.setItem('taskspace_todo_sidebar_collapsed_v1',collapsed?'1':'0');}catch(_){}
- const layout=$('.layout'),side=$('.layout > .side');
- if(layout)layout.classList.toggle('side-collapsed',collapsed);
- if(side){
-  side.classList.toggle('is-collapsed',collapsed);
-  const button=$('[data-toggle-todo-sidebar]',side);
-  if(button){button.textContent=collapsed?'แสดงรายการที่ต้องทำ':'ซ่อนรายการที่ต้องทำ';button.setAttribute('aria-expanded',String(!collapsed));button.setAttribute('aria-label',collapsed?'แสดงแถบรายการที่ต้องทำ':'ย่อแถบรายการที่ต้องทำ');}
- }
-}
 function bindSideActions(){
- const side=$('.layout > .side');
- if(side){
-  const collapsed=todoSidebarIsCollapsed();
-  side.classList.toggle('is-collapsed',collapsed);
-  $('.layout')?.classList.toggle('side-collapsed',collapsed);
-  const button=$('[data-toggle-todo-sidebar]',side);
-  if(button){
-   button.textContent=collapsed?'แสดงรายการที่ต้องทำ':'ซ่อนรายการที่ต้องทำ';
-   button.setAttribute('aria-expanded',String(!collapsed));
-   button.onclick=()=>setTodoSidebarCollapsed(!todoSidebarIsCollapsed());
-  }
- }
  $('[data-delete-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.deleteTask);if(!t||!canEditTask(t)){showNotice('คุณไม่มีสิทธิ์ลบงานนี้');return;}askConfirm('ต้องการลบงานนี้ใช่ไหม?',async()=>{try{if(t.supabaseId){const {error}=await taskspaceSupabase.from('tasks').update({deleted_at:new Date().toISOString()}).eq('id',t.supabaseId);if(error)throw error;}tasks=tasks.filter(x=>x.id!==t.id);save();location.reload();}catch(error){showNotice('ลบงานไม่สำเร็จ: '+error.message);}});});
  $$('[data-open-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.openTask);if(t)location.href='project.html?id='+t.projectId+'&task='+t.id;});
  $$('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(x=>String(x.id)===b.dataset.submitTask)));
 }
 function homeSidePanel(){
  const groups=projects.filter(p=>!p.deletedAt).map(p=>({project:p,items:tasks.filter(t=>Number(t.projectId)===Number(p.id)&&canSeeTask(t)&&statusFor(t)!=='done')})).filter(g=>g.items.length);
- return `<aside class="side home-side"><button type="button" class="side-collapse-toggle" data-toggle-todo-sidebar aria-expanded="${!todoSidebarIsCollapsed()}" aria-label="ย่อแถบรายการที่ต้องทำ">${todoSidebarIsCollapsed()?'แสดงรายการที่ต้องทำ':'ซ่อนรายการที่ต้องทำ'}</button><section class="side-section"><div class="side-title">รายการที่ต้องทำ</div><p class="side-sub">รายการงานแยกตามโฟลเดอร์โปรเจกต์</p>${groups.length?groups.map(g=>`<details class="project-folder" open><summary><span class="folder-icon">▰</span>${esc(g.project.name)}<span class="folder-count">${g.items.length}</span></summary><div class="folder-tasks">${g.items.map(t=>taskCard(t)).join('')}</div></details>`).join(''):'<div class="empty">ไม่มี To-do ในทุกโปรเจกต์</div>'}</section></aside>`;
+ return `<aside class="side home-side"><section class="side-section"><div class="side-title">รายการที่ต้องทำ</div><p class="side-sub">รายการงานแยกตามโฟลเดอร์โปรเจกต์</p>${groups.length?groups.map(g=>`<details class="project-folder" open><summary><span class="folder-icon">▰</span>${esc(g.project.name)}<span class="folder-count">${g.items.length}</span></summary><div class="folder-tasks">${g.items.map(t=>taskCard(t)).join('')}</div></details>`).join(''):'<div class="empty">ไม่มี To-do ในทุกโปรเจกต์</div>'}</section></aside>`;
 }
 function projectSidePanel(id,projectTasks){
  const items=projectTasks.filter(t=>canSeeTask(t)&&statusFor(t)!=='done');
- return `<aside class="side project-side"><button type="button" class="side-collapse-toggle" data-toggle-todo-sidebar aria-expanded="${!todoSidebarIsCollapsed()}" aria-label="ย่อแถบรายการที่ต้องทำ">${todoSidebarIsCollapsed()?'แสดงรายการที่ต้องทำ':'ซ่อนรายการที่ต้องทำ'}</button><section class="side-section"><div class="side-title">รายการที่ต้องทำ</div><p class="side-sub">เฉพาะงานในโปรเจกต์นี้</p><div class="todo-list">${items.length?items.map(t=>taskCard(t)).join(''):'<div class="empty">โปรเจกต์นี้ไม่มี To-do</div>'}</div></section><section class="side-section"><div class="side-title">ใกล้ถึงกำหนดส่ง</div>${items.filter(t=>daysUntil(t.deadline)<=7).slice(0,5).map(t=>`<div class="todo-item"><strong>${esc(t.title)}</strong><small>${daysUntil(t.deadline)<0?'เลยกำหนดแล้ว':daysUntil(t.deadline)===0?'ครบกำหนดวันนี้':`อีก ${daysUntil(t.deadline)} วัน`}</small></div>`).join('')||'<div class="empty">ไม่มี deadline ใกล้ถึง</div>'}</section></aside>`;
+ return `<aside class="side project-side"><section class="side-section"><div class="side-title">รายการที่ต้องทำ</div><p class="side-sub">เฉพาะงานในโปรเจกต์นี้</p><div class="todo-list">${items.length?items.map(t=>taskCard(t)).join(''):'<div class="empty">โปรเจกต์นี้ไม่มี To-do</div>'}</div></section><section class="side-section"><div class="side-title">ใกล้ถึงกำหนดส่ง</div>${items.filter(t=>daysUntil(t.deadline)<=7).slice(0,5).map(t=>`<div class="todo-item"><strong>${esc(t.title)}</strong><small>${daysUntil(t.deadline)<0?'เลยกำหนดแล้ว':daysUntil(t.deadline)===0?'ครบกำหนดวันนี้':`อีก ${daysUntil(t.deadline)} วัน`}</small></div>`).join('')||'<div class="empty">ไม่มี deadline ใกล้ถึง</div>'}</section></aside>`;
 }
 function renderHome(){
  $('#app').innerHTML=navbar('home')+`<div class="layout"><main class="main"><div class="page-head"><div><div class="eyebrow">ภาพรวมงาน</div><h1 class="page-title">โปรเจกต์</h1><p class="sub">รวมโปรเจกต์และงานที่กำลังดำเนินการ</p></div><button class="btn primary" id="addProject">＋ สร้างโปรเจกต์</button></div><div class="project-grid">${projects.filter(p=>!p.deletedAt).map(p=>{const list=tasks.filter(t=>Number(t.projectId)===Number(p.id));const done=list.filter(t=>statusFor(t)==='done').length;const pct=list.length?Math.round(list.reduce((s,t)=>s+overallProgress(t),0)/list.length):0;return `<article class="project-card"><div class="card-top"><span class="eyebrow">PROJECT</span><button class="star ${p.favorite?'on':''}" data-fav="${p.id}">${p.favorite?'★':'☆'}</button></div><a href="project.html?id=${p.id}"><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p></a><div class="project-mini-progress"><div><span>ความคืบหน้า</span><b>${pct}%</b></div><div class="progress-track"><i style="width:${pct}%"></i></div><small>${done}/${list.length} งานเสร็จ</small></div><div class="card-foot"><span><span class="dot ${daysUntil(p.deadline)<=3?'danger':'blue'}"></span>${daysUntil(p.deadline)<0?'เลยกำหนดส่ง':daysUntil(p.deadline)<=3?'ใกล้ กำหนดส่ง':'กำหนดส่ง'} · ${formatDate(p.deadline)}</span><a href="project.html?id=${p.id}">เปิด →</a>${isProjectManager(p.id)?'<button type="button" class="text-button danger-text" data-delete-project="'+p.id+'">ลบโปรเจกต์</button>':''}</div></article>`;}).join('')}</div></main>${homeSidePanel()}</div><div class="modal-backdrop" id="projectModal"><form class="modal" id="projectForm"><h2>สร้างโปรเจกต์</h2><p>เพิ่มพื้นที่สำหรับจัดการงานของคุณ</p><div class="field"><label>ชื่อโปรเจกต์</label><input name="name" required maxlength="60"></div><div class="field"><label>คำอธิบาย</label><textarea name="desc"></textarea></div><div class="field"><label>กำหนดส่ง</label><input name="deadline" type="date" required value="${shiftDate(7)}"></div><div class="form-actions"><button type="button" class="btn" data-close>ยกเลิก</button><button class="btn primary">สร้างโปรเจกต์</button></div></form></div><div class="modal-backdrop" id="submitModal"><section class="modal celebration-modal"><div class="celebration-mark">✓</div><h2>ยินดีด้วย!</h2><p id="submitMessage">ส่งงานเรียบร้อยแล้ว</p><div class="form-actions"><button class="btn primary" id="closeSubmit">ตกลง</button></div></section></div>`;
