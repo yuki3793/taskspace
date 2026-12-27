@@ -148,18 +148,34 @@ Deno.serve(async (req: Request) => {
         if (error) throw error;
         invitations = data ?? [];
       }
+      const memberList = (members ?? []).map((member) => ({
+        id: member.user_id,
+        userId: member.user_id,
+        email: member.email ?? "",
+        name: member.profiles?.display_name || member.email || "สมาชิก",
+        role: member.role,
+        joinedAt: member.joined_at,
+      }));
+      if (!memberList.some((member) => member.userId === projectMeta.created_by)) {
+        const [{ data: ownerResult }, { data: ownerProfile }] = await Promise.all([
+          admin.auth.admin.getUserById(projectMeta.created_by),
+          admin.from("profiles").select("display_name").eq("id", projectMeta.created_by).maybeSingle(),
+        ]);
+        memberList.unshift({
+          id: projectMeta.created_by,
+          userId: projectMeta.created_by,
+          email: ownerResult?.user?.email ?? "",
+          name: ownerProfile?.display_name || ownerResult?.user?.email || "เจ้าของโปรเจกต์",
+          role: "owner",
+          joinedAt: null,
+        });
+      }
+
       return json({
         ok: true,
         canManage,
         isOwner: projectMeta.created_by === user.id,
-        members: (members ?? []).map((member) => ({
-          id: member.user_id,
-          userId: member.user_id,
-          email: member.email ?? "",
-          name: member.profiles?.display_name || member.email || "สมาชิก",
-          role: member.role,
-          joinedAt: member.joined_at,
-        })),
+        members: memberList,
         invitations,
       });
     }
