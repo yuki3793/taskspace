@@ -363,7 +363,6 @@ async function syncProjectFavorite(project){
 }
 async function persistProjectToSupabase(project,{syncFavorite=true}={}){
  if(!authUser)throw new Error('ยังไม่พบเซสชันผู้ใช้ กรุณาเข้าสู่ระบบใหม่');
- const workspaceId=await getPersonalWorkspaceId();
  if(project.supabaseId){
   if(project.deletedAt){
    const {error}=await taskspaceSupabase.rpc('taskspace_soft_delete_project',{_project_id:project.supabaseId,_deleted_at:project.deletedAt});
@@ -373,6 +372,7 @@ async function persistProjectToSupabase(project,{syncFavorite=true}={}){
    if(error)throw error;
   }
  }else{
+  const workspaceId=await getPersonalWorkspaceId();
   const {data,error}=await taskspaceSupabase.rpc('create_project',{
    _name:project.name,
    _description:project.desc||null,
@@ -393,13 +393,21 @@ async function syncProjectsWithSupabase(){
  // Fetch the remote project list and favorites once instead of issuing
  // several sequential reads for every local project.
  const [{data:remoteRows,error:remoteError},{data:favoriteRows,error:favoriteError}]=await Promise.all([
-  taskspaceSupabase.from('projects').select('id,name,description,due_date,created_by').is('deleted_at',null).order('created_at'),
+  taskspaceSupabase.from('projects').select('id,name,description,due_date,created_by,deleted_at').order('created_at'),
   taskspaceSupabase.from('project_favorites').select('project_id').eq('user_id',authUser.id)
  ]);
  if(remoteError)throw remoteError;
  if(favoriteError)throw favoriteError;
- const remoteById=new Map((remoteRows||[]).map(row=>[row.id,row]));
+ const allRemoteById=new Map((remoteRows||[]).map(row=>[row.id,row]));
+ const remoteById=new Map((remoteRows||[]).filter(row=>!row.deleted_at).map(row=>[row.id,row]));
  const favoriteIds=new Set((favoriteRows||[]).map(row=>row.project_id));
+
+ // Propagate server-side deletions to local copies on every device.
+ for(const project of projects){
+  if(!project.supabaseId)continue;
+  const remote=allRemoteById.get(project.supabaseId);
+  if(remote?.deleted_at&&!project.deletedAt)project.deletedAt=remote.deleted_at;
+ }
 
  // Create only local projects that have not been synced yet. Resolve the
  // Personal Workspace once, then create independent projects concurrently.
