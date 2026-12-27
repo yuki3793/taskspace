@@ -417,3 +417,9 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 .project-invite-notification{border-left:3px solid var(--blue);align-items:center}
 .project-invite-notification .btn{white-space:nowrap}
 @media(max-width:520px){.project-invite-notification{align-items:flex-start;flex-wrap:wrap}.project-invite-notification .btn{margin-left:38px}}
+
+
+/* Browser notification permission action */
+.nav-enable-notifications{border:1px solid var(--border,#334155);background:var(--surface,#1f2937);color:var(--text,#f8fafc);border-radius:999px;padding:7px 12px;font:inherit;font-size:12px;white-space:nowrap;cursor:pointer}
+.nav-enable-notifications:hover{border-color:var(--accent,#3b82f6);color:var(--accent,#60a5fa)}
+@media(max-width:640px){.nav-enable-notifications{font-size:11px;padding:6px 9px}}
