@@ -437,3 +437,7 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 .nav-enable-notifications{border:1px solid var(--border,#334155);background:var(--surface,#1f2937);color:var(--text,#f8fafc);border-radius:999px;padding:7px 12px;font:inherit;font-size:12px;white-space:nowrap;cursor:pointer}
 .nav-enable-notifications:hover{border-color:var(--accent,#3b82f6);color:var(--accent,#60a5fa)}
 @media(max-width:640px){.nav-enable-notifications{font-size:11px;padding:6px 9px}}
+
+.notification-test-card .notification-test-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0 8px}
+.notification-test-card #minuteNotificationTestStatus{margin:0}
+@media(max-width:520px){.notification-test-card .notification-test-actions{align-items:stretch;flex-direction:column}.notification-test-card .notification-test-actions .btn{width:100%}}
