@@ -48,22 +48,31 @@ function avatarMarkup(name,photo,className='avatar-image'){const safePhoto=Strin
 function urlBase64ToUint8Array(value){const padding='='.repeat((4-value.length%4)%4);const base64=(value+padding).replace(/-/g,'+').replace(/_/g,'/');const raw=atob(base64);return Uint8Array.from([...raw].map(char=>char.charCodeAt(0)));}
 async function callTaskspaceNotifications(payload){const {data,error}=await taskspaceSupabase.functions.invoke('taskspace-notifications',{body:payload});if(error)throw error;if(data?.error)throw new Error(data.error);return data;}
 async function enableBrowserNotifications(){
- if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){showNotice('เบราว์เซอร์นี้ยังไม่รองรับ Web Push');return false;}
+ if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){showNotice('เบราว์เซอร์นี้ยังไม่รองรับ Web Push กรุณาใช้ Chrome, Chromium หรือ Firefox รุ่นปัจจุบัน');return false;}
  if(!window.isSecureContext){showNotice('การแจ้งเตือนต้องเปิดผ่าน HTTPS');return false;}
  let permission=Notification.permission;if(permission==='default')permission=await Notification.requestPermission();
- if(permission!=='granted'){showNotice(permission==='denied'?'สิทธิ์แจ้งเตือนถูกปิดอยู่ กรุณาเปิดสิทธิ์ให้ Taskspace ในการตั้งค่าเว็บไซต์':'ยังไม่ได้อนุญาตการแจ้งเตือน');return false;}
- try{notificationRegistration=await navigator.serviceWorker.register('/sw.js',{scope:'/'});await navigator.serviceWorker.ready;
+ if(permission!=='granted'){showNotice(permission==='denied'?'สิทธิ์แจ้งเตือนถูกปิดอยู่ กรุณาเปิดสิทธิ์ให้ Taskspace ในการตั้งค่าเว็บไซต์และระบบปฏิบัติการ':'ยังไม่ได้อนุญาตการแจ้งเตือน');return false;}
+ try{
+  await navigator.serviceWorker.register('/sw.js',{scope:'/'});
+  notificationRegistration=await navigator.serviceWorker.ready;
+  if(!notificationRegistration?.active)throw new Error('Service Worker ยังไม่พร้อม กรุณารีเฟรชหน้าแล้วลองอีกครั้ง');
+  if(!notificationRegistration.pushManager)throw new Error('เบราว์เซอร์นี้ไม่มี PushManager ในโปรไฟล์ปัจจุบัน');
   const {publicKey}=await callTaskspaceNotifications({action:'public_key'});if(!publicKey)throw new Error('ไม่พบ VAPID Public Key');
   let subscription=await notificationRegistration.pushManager.getSubscription();
   if(!subscription)subscription=await notificationRegistration.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:urlBase64ToUint8Array(publicKey)});
   await callTaskspaceNotifications({action:'subscribe',subscription:subscription.toJSON()});
   const prompt=document.getElementById('enableNotificationsBtn');if(prompt)prompt.remove();
-  const status=document.getElementById('pushDeviceStatus');if(status)status.textContent='อุปกรณ์นี้เปิดรับ Push แล้ว';
+  const status=document.getElementById('pushDeviceStatus');if(status)status.textContent='อุปกรณ์นี้ลงทะเบียนรับ Push แล้ว';
   showNotice('เปิด Push Notification บนอุปกรณ์นี้แล้ว');return true;
- }catch(error){console.error('Taskspace Push registration failed:',error);showNotice('เปิด Push ไม่สำเร็จ: '+error.message);return false;}
+ }catch(error){
+  console.error('Taskspace Push registration failed:',error);
+  const name=String(error?.name||'');
+  const reason=name==='AbortError'?'เบราว์เซอร์เชื่อมต่อ Push Service ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตและอัปเดตเบราว์เซอร์':name==='NotAllowedError'?'เบราว์เซอร์หรือระบบปฏิบัติการปฏิเสธการแจ้งเตือน กรุณาอนุญาต Taskspace ในการตั้งค่าเว็บไซต์และระบบ':name==='NotSupportedError'?'เบราว์เซอร์หรือโปรไฟล์นี้ไม่รองรับ Push Subscription':String(error?.message||'ไม่ทราบสาเหตุ');
+  showNotice('เปิด Push ไม่สำเร็จ: '+reason);return false;
+ }
 }
 async function sendPushTestNotification(){try{const result=await callTaskspaceNotifications({action:'send_test'});showNotice('ส่ง Push ทดสอบแล้ว — ส่งสำเร็จ '+(result.sent||0)+' อุปกรณ์');}catch(error){showNotice('ทดสอบ Push ไม่สำเร็จ: '+error.message);}}
-async function refreshPushDeviceStatus(){const status=document.getElementById('pushDeviceStatus');if(!status)return;if(!('Notification' in window)){status.textContent='เบราว์เซอร์นี้ไม่รองรับ Notification';return;}if(Notification.permission!=='granted'){status.textContent='ยังไม่ได้อนุญาตการแจ้งเตือนบนอุปกรณ์นี้';return;}try{const registration=await navigator.serviceWorker.getRegistration('/');const subscription=await registration?.pushManager?.getSubscription();status.textContent=subscription?'อุปกรณ์นี้ลงทะเบียนรับ Push แล้ว':'อุปกรณ์นี้ยังไม่ได้ลงทะเบียน Push';}catch(_){status.textContent='ตรวจสอบสถานะ Push ไม่สำเร็จ';}}
+async function refreshPushDeviceStatus(){const status=document.getElementById('pushDeviceStatus');if(!status)return;if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){status.textContent='เบราว์เซอร์นี้ไม่รองรับ Web Push';return;}if(Notification.permission!=='granted'){status.textContent='ยังไม่ได้อนุญาตการแจ้งเตือนบนอุปกรณ์นี้';return;}try{const registration=await navigator.serviceWorker.getRegistration('/');const subscription=await registration?.pushManager?.getSubscription();const linuxHint=/Linux/i.test(navigator.userAgent)?' · ตรวจสอบ Settings > Notifications ของ Pop!_OS ว่าอนุญาตเบราว์เซอร์แล้ว':'';status.textContent=(subscription?'อุปกรณ์นี้ลงทะเบียนรับ Push แล้ว':'อุปกรณ์นี้ยังไม่ได้ลงทะเบียน Push')+linuxHint;}catch(error){status.textContent='ตรวจสอบสถานะ Push ไม่สำเร็จ: '+String(error?.message||error);}}
 function showBrowserNotification(title,body){if(!('Notification' in window)||Notification.permission!=='granted')return;const show=registration=>registration?.showNotification?registration.showNotification(title,{body,icon:'/favicon.svg',badge:'/favicon.svg',tag:'taskspace-'+title,renotify:false}):new Notification(title,{body,icon:'/favicon.svg'});if(notificationRegistration){show(notificationRegistration);return;}if('serviceWorker' in navigator){navigator.serviceWorker.getRegistration('/').then(registration=>registration?show(registration):new Notification(title,{body,icon:'/favicon.svg'})).catch(()=>new Notification(title,{body,icon:'/favicon.svg'}));return;}new Notification(title,{body,icon:'/favicon.svg'});}
 async function refreshPendingProjectInvites(silent=false){
  try{const data=await callProjectInvitations({action:'my_invitations'});const previous=new Set(pendingProjectInvites.map(inv=>inv.id));pendingProjectInvites=data.invitations||[];const added=pendingProjectInvites.filter(inv=>!previous.has(inv.id));if(added.length)await syncAppNotifications();const unread=notifications.filter(n=>!n.read&&(!n.userEmail||n.userEmail===currentEmail())&&!String(n.eventKey||'').startsWith('project-invite:')).length;const count=unread+pendingProjectInvites.length;const link=document.querySelector('.nav-notifications');if(link){let badge=link.querySelector('.notification-count');if(count&&!badge){badge=document.createElement('span');badge.className='notification-count';link.appendChild(badge);}if(badge){badge.textContent=count>99?'99+':String(count);badge.hidden=!count;}}if(document.body.dataset.page==='notifications'&&added.length)renderNotifications();}catch(error){console.warn('Pending invitation refresh failed:',error);}
