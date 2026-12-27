@@ -256,7 +256,7 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
   });
   if(!taskManager)taskManager=maps.userToEmail.get(row.created_by)||'';
   const legacyAssigneeEmail=maps.userToEmail.get(row.assignee_id);
-  if(!assignees.length&&legacyAssigneeEmail)assignees.push(legacyAssigneeEmail);
+  if(legacyAssigneeEmail&&!assignees.includes(legacyAssigneeEmail))assignees.push(legacyAssigneeEmail);
   const progress=progressByTask.get(row.id)||{};
   const local=tasks.find(task=>task.supabaseId===row.id);
   const mapped={
@@ -744,7 +744,12 @@ function renderAuth(type){
    }
    if(type==='signin'){
     if(f.get('password')!==f.get('confirm'))throw new Error('รหัสผ่านไม่ตรงกัน');
-    const {data,error}=await taskspaceSupabase.auth.signUp({email:String(f.get('email')).trim().toLowerCase(),password:f.get('password'),options:{data:{display_name:String(f.get('name')).trim()},emailRedirectTo:location.origin+'/index.html'}});
+    const authRedirect=new URL('/index.html',location.origin);
+    const pendingInviteLink=sessionStorage.getItem('ts_pending_project_invite_link');
+    const pendingEmailInvite=sessionStorage.getItem('ts_pending_project_invite');
+    if(pendingInviteLink)authRedirect.searchParams.set('invite_link',pendingInviteLink);
+    else if(pendingEmailInvite)authRedirect.searchParams.set('invite',pendingEmailInvite);
+    const {data,error}=await taskspaceSupabase.auth.signUp({email:String(f.get('email')).trim().toLowerCase(),password:f.get('password'),options:{data:{display_name:String(f.get('name')).trim()},emailRedirectTo:authRedirect.toString()}});
     if(error)throw error;
     if(data.session){location.href='index.html';return;}
     $('#authNote').textContent='สมัครสมาชิกแล้ว กรุณาเปิดอีเมลเพื่อยืนยันบัญชีก่อนเข้าสู่ระบบ';showNotice('ส่งลิงก์ยืนยันไปยังอีเมลแล้ว');
@@ -768,6 +773,11 @@ function migrateLegacyLocalData(userId){
 async function bootTaskspace(){
  const page=document.body.dataset.page,authPages=['login','signin','forgot'];
  const isRecovery=page==='forgot'&&new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
+ const entryParams=new URLSearchParams(location.search);
+ const entryInvite=entryParams.get('invite');
+ const entryInviteLink=entryParams.get('invite_link');
+ if(entryInvite)sessionStorage.setItem('ts_pending_project_invite',entryInvite);
+ if(entryInviteLink)sessionStorage.setItem('ts_pending_project_invite_link',entryInviteLink);
  const {data,error}=await taskspaceSupabase.auth.getSession();
  if(error){showNotice(error.message);if(!authPages.includes(page))location.href='login.html';return;}
  const session=data.session;
@@ -787,13 +797,15 @@ async function bootTaskspace(){
  if(profileError){showNotice('โหลดโปรไฟล์ไม่สำเร็จ: '+profileError.message);return;}
  profile={name:profileRow?.display_name||authUser.user_metadata?.display_name||authUser.email?.split('@')[0]||'ผู้ใช้งาน',email:authUser.email||'',photo:profileRow?.avatar_url||authUser.user_metadata?.avatar_url||profile.photo||''};try{await syncProjectsWithSupabase();}catch(syncError){console.error('Taskspace project sync failed:',syncError);showNotice('ซิงก์โปรเจกต์กับ Supabase ไม่สำเร็จ ข้อมูลในเครื่องยังอยู่: '+syncError.message);}
  const inviteParams=new URLSearchParams(location.search);
- const inviteToken=inviteParams.get('invite');
- const inviteLinkToken=inviteParams.get('invite_link');
+ const inviteToken=inviteParams.get('invite')||sessionStorage.getItem('ts_pending_project_invite');
+ const inviteLinkToken=inviteParams.get('invite_link')||sessionStorage.getItem('ts_pending_project_invite_link');
  if(inviteToken||inviteLinkToken){
   try{
    const accepted=await callProjectInvitations(inviteLinkToken
     ?{action:'accept_link',token:inviteLinkToken}
     :{action:'accept',token:inviteToken});
+   sessionStorage.removeItem('ts_pending_project_invite');
+   sessionStorage.removeItem('ts_pending_project_invite_link');
    const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('invite');cleanUrl.searchParams.delete('invite_link');history.replaceState({},'',cleanUrl.pathname+cleanUrl.search+cleanUrl.hash);
    await syncProjectsWithSupabase();
    const acceptedProject=projects.find(item=>item.supabaseId===accepted.projectId);
