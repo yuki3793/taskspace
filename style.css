@@ -405,3 +405,15 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 /* Real project invitation status */
 #pendingInvitations:empty{display:none}
 #pendingInvitations .members-list-head{margin-top:14px}
+
+
+/* Profile photos and device notification invitation cards */
+.avatar-image,.profile-avatar-image{width:100%;height:100%;display:block;object-fit:cover;border-radius:inherit}
+.avatar-upload-trigger{border:0;cursor:pointer;padding:0;overflow:hidden;flex:none}
+.avatar-upload-trigger:hover{outline:3px solid color-mix(in srgb,var(--blue) 35%,transparent);outline-offset:3px}
+.avatar-upload-trigger:disabled{opacity:.65;cursor:wait}
+.member-avatar{overflow:hidden;padding:0}
+.member-avatar-image{width:100%;height:100%;object-fit:cover;border-radius:inherit}
+.project-invite-notification{border-left:3px solid var(--blue);align-items:center}
+.project-invite-notification .btn{white-space:nowrap}
+@media(max-width:520px){.project-invite-notification{align-items:flex-start;flex-wrap:wrap}.project-invite-notification .btn{margin-left:38px}}
