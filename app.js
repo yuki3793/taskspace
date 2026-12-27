@@ -121,6 +121,7 @@ async function persistTaskToSupabase(task,project,identityMaps){
   reminder_days:taskReminderDays(task.reminder)
  };
  let taskId=task.supabaseId;
+ const creatingTask=!taskId;
  if(taskId){
   const {data,error}=await taskspaceSupabase.from('tasks').update(row).eq('id',taskId).select('id').maybeSingle();
   if(error)throw error;
@@ -139,21 +140,29 @@ async function persistTaskToSupabase(task,project,identityMaps){
  addRole(managerId,'manager');
  assigneeIds.forEach(id=>addRole(id,'assignee'));
  workerIds.forEach(id=>addRole(id,'worker'));
- const {error:participantError}=await taskspaceSupabase.rpc('replace_task_participants',{
-  _task_id:taskId,
-  _manager_id:managerId,
-  _assignee_ids:assigneeIds,
-  _worker_ids:workerIds
- });
- if(participantError)throw participantError;
- const progressRows=Object.entries(task.progressByUser||{}).map(([email,value])=>{
-  const userId=emailToUser.get(String(email).toLowerCase());
-  if(!userId||!rolesByUser.has(userId))return null;
-  return {task_id:taskId,user_id:userId,progress:Math.max(0,Math.min(100,Number(value)||0)),updated_at:new Date().toISOString()};
- }).filter(Boolean);
- if(progressRows.length){
-  const {error}=await taskspaceSupabase.from('task_progress').upsert(progressRows,{onConflict:'task_id,user_id'});
-  if(error)throw error;
+ try{
+  const {error:participantError}=await taskspaceSupabase.rpc('replace_task_participants',{
+   _task_id:taskId,
+   _manager_id:managerId,
+   _assignee_ids:assigneeIds,
+   _worker_ids:workerIds
+  });
+  if(participantError)throw participantError;
+  const progressRows=Object.entries(task.progressByUser||{}).map(([email,value])=>{
+   const userId=emailToUser.get(String(email).toLowerCase());
+   if(!userId||!rolesByUser.has(userId))return null;
+   return {task_id:taskId,user_id:userId,progress:Math.max(0,Math.min(100,Number(value)||0)),updated_at:new Date().toISOString()};
+  }).filter(Boolean);
+  if(progressRows.length){
+   const {error}=await taskspaceSupabase.from('task_progress').upsert(progressRows,{onConflict:'task_id,user_id'});
+   if(error)throw error;
+  }
+ }catch(error){
+  if(creatingTask){
+   await taskspaceSupabase.from('tasks').update({deleted_at:new Date().toISOString()}).eq('id',taskId);
+   task.supabaseId=null;
+  }
+  throw error;
  }
  return taskId;
 }
