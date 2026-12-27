@@ -1,0 +1,286 @@
+import { createClient } from "npm:@supabase/supabase-js@2";
+
+const SUPABASE_URL = Deno.env.get("SUPABASE_URL")!;
+const ANON_KEY = Deno.env.get("SUPABASE_ANON_KEY") ?? Deno.env.get("SUPABASE_PUBLISHABLE_KEY")!;
+const SERVICE_KEY = Deno.env.get("SUPABASE_SERVICE_ROLE_KEY") ??
+  JSON.parse(Deno.env.get("SUPABASE_SECRET_KEYS") ?? "{}").default;
+const SITE_URL = Deno.env.get("TASKSPACE_SITE_URL") ?? "https://taskspace-two.vercel.app";
+
+const corsHeaders = {
+  "Access-Control-Allow-Origin": "*",
+  "Access-Control-Allow-Headers": "authorization, x-client-info, apikey, content-type",
+  "Access-Control-Allow-Methods": "POST, OPTIONS",
+};
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { ...corsHeaders, "Content-Type": "application/json" },
+  });
+}
+
+async function sha256(value: string) {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
+  return [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function newToken() {
+  const bytes = crypto.getRandomValues(new Uint8Array(32));
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+function isExistingUserError(error: { message?: string; code?: string }) {
+  const message = `${error.code ?? ""} ${error.message ?? ""}`.toLowerCase();
+  return ["already registered", "already exists", "user_already_exists", "email_exists"].some((part) => message.includes(part));
+}
+
+async function canManageProject(admin: ReturnType<typeof createClient>, projectId: string, userId: string) {
+  const { data: project, error } = await admin
+    .from("projects")
+    .select("id,created_by,workspace_id")
+    .eq("id", projectId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error) throw error;
+  if (!project) return false;
+  if (project.created_by === userId) return true;
+
+  const { data: workspaceRole, error: workspaceError } = await admin
+    .from("workspace_members")
+    .select("role")
+    .eq("workspace_id", project.workspace_id)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (workspaceError) throw workspaceError;
+  if (workspaceRole && ["owner", "admin"].includes(workspaceRole.role)) return true;
+
+  const { data: projectRole, error: projectError } = await admin
+    .from("project_members")
+    .select("role")
+    .eq("project_id", projectId)
+    .eq("user_id", userId)
+    .maybeSingle();
+  if (projectError) throw projectError;
+  return projectRole?.role === "admin";
+}
+
+async function canViewProject(admin: ReturnType<typeof createClient>, projectId: string, userId: string) {
+  const { data: project, error } = await admin
+    .from("projects")
+    .select("id,created_by,workspace_id")
+    .eq("id", projectId)
+    .is("deleted_at", null)
+    .maybeSingle();
+  if (error) throw error;
+  if (!project) return false;
+  if (project.created_by === userId) return true;
+
+  const [{ data: workspaceMember, error: workspaceError }, { data: projectMember, error: projectError }] = await Promise.all([
+    admin.from("workspace_members").select("user_id").eq("workspace_id", project.workspace_id).eq("user_id", userId).maybeSingle(),
+    admin.from("project_members").select("user_id").eq("project_id", projectId).eq("user_id", userId).maybeSingle(),
+  ]);
+  if (workspaceError) throw workspaceError;
+  if (projectError) throw projectError;
+  return Boolean(workspaceMember || projectMember);
+}
+
+Deno.serve(async (req: Request) => {
+  if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
+  if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
+
+  try {
+    const authorization = req.headers.get("Authorization") ?? "";
+    if (!authorization.startsWith("Bearer ")) return json({ error: "กรุณาเข้าสู่ระบบก่อน" }, 401);
+
+    const userClient = createClient(SUPABASE_URL, ANON_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+      global: { headers: { Authorization: authorization } },
+    });
+    const { data: userData, error: userError } = await userClient.auth.getUser();
+    if (userError || !userData.user?.id || !userData.user.email) {
+      return json({ error: "เซสชันไม่ถูกต้อง กรุณาเข้าสู่ระบบใหม่" }, 401);
+    }
+
+    const admin = createClient(SUPABASE_URL, SERVICE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const user = userData.user;
+    const body = await req.json();
+    const action = String(body.action ?? "");
+    const projectId = String(body.projectId ?? "");
+
+    if (action === "accept") {
+      const token = String(body.token ?? "");
+      if (!/^[a-f0-9]{64}$/i.test(token)) return json({ error: "ลิงก์คำเชิญไม่ถูกต้อง" }, 400);
+      const { data, error } = await userClient.rpc("accept_project_invitation", { _token_hash: await sha256(token) });
+      if (error) return json({ error: error.message }, 400);
+      return json({ ok: true, projectId: data });
+    }
+
+    if (!/^[0-9a-f-]{36}$/i.test(projectId)) return json({ error: "รหัสโปรเจกต์ไม่ถูกต้อง" }, 400);
+
+    if (action === "list") {
+      const canView = await canViewProject(admin, projectId, user.id);
+      if (!canView) return json({ error: "คุณไม่มีสิทธิ์ดูสมาชิกโปรเจกต์นี้" }, 403);
+      const canManage = await canManageProject(admin, projectId, user.id);
+      const { data: projectMeta, error: projectMetaError } = await admin
+        .from("projects")
+        .select("created_by")
+        .eq("id", projectId)
+        .single();
+      if (projectMetaError) throw projectMetaError;
+      const { data: members, error: membersError } = await admin
+        .from("project_members")
+        .select("project_id,user_id,email,role,joined_at,profiles(display_name)")
+        .eq("project_id", projectId)
+        .order("joined_at", { ascending: true });
+      if (membersError) throw membersError;
+
+      let invitations: unknown[] = [];
+      if (canManage) {
+        const { data, error } = await admin
+          .from("project_invitations")
+          .select("id,email,role,status,expires_at,created_at")
+          .eq("project_id", projectId)
+          .eq("status", "pending")
+          .gt("expires_at", new Date().toISOString())
+          .order("created_at", { ascending: false });
+        if (error) throw error;
+        invitations = data ?? [];
+      }
+      return json({
+        ok: true,
+        canManage,
+        isOwner: projectMeta.created_by === user.id,
+        members: (members ?? []).map((member) => ({
+          id: member.user_id,
+          userId: member.user_id,
+          email: member.email ?? "",
+          name: member.profiles?.display_name || member.email || "สมาชิก",
+          role: member.role,
+          joinedAt: member.joined_at,
+        })),
+        invitations,
+      });
+    }
+
+    if (action === "invite") {
+      if (!(await canManageProject(admin, projectId, user.id))) {
+        return json({ error: "เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้นที่เชิญสมาชิกได้" }, 403);
+      }
+      const email = String(body.email ?? "").trim().toLowerCase();
+      const role = body.role === "admin" ? "admin" : "member";
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "รูปแบบอีเมลไม่ถูกต้อง" }, 400);
+      if (email === user.email.toLowerCase()) return json({ error: "ไม่สามารถเชิญอีเมลของบัญชีตัวเองได้" }, 400);
+
+      const { data: existingMember, error: memberError } = await admin
+        .from("project_members")
+        .select("user_id")
+        .eq("project_id", projectId)
+        .eq("email", email)
+        .maybeSingle();
+      if (memberError) throw memberError;
+      if (existingMember) return json({ error: "อีเมลนี้เป็นสมาชิกโปรเจกต์อยู่แล้ว" }, 409);
+
+      const { data: oldInvite, error: oldInviteError } = await admin
+        .from("project_invitations")
+        .select("id")
+        .eq("project_id", projectId)
+        .eq("email", email)
+        .eq("status", "pending")
+        .maybeSingle();
+      if (oldInviteError) throw oldInviteError;
+      if (oldInvite) {
+        const { error } = await admin.from("project_invitations").update({ status: "revoked" }).eq("id", oldInvite.id);
+        if (error) throw error;
+      }
+
+      const token = newToken();
+      const { data: invitation, error: insertError } = await admin
+        .from("project_invitations")
+        .insert({
+          project_id: projectId,
+          email,
+          role,
+          invited_by: user.id,
+          token_hash: await sha256(token),
+          expires_at: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
+        })
+        .select("id")
+        .single();
+      if (insertError) throw insertError;
+
+      const origin = req.headers.get("Origin") ?? "";
+      const allowedOrigins = new Set([SITE_URL, "http://127.0.0.1:5500", "http://localhost:5500"]);
+      const redirectOrigin = allowedOrigins.has(origin) ? origin : SITE_URL;
+      const redirectTo = `${redirectOrigin}/index.html?invite=${encodeURIComponent(token)}`;
+
+      let delivery: "invite" | "magic_link" = "invite";
+      const { error: inviteError } = await admin.auth.admin.inviteUserByEmail(email, {
+        redirectTo,
+        data: { taskspace_invitation_id: invitation.id },
+      });
+      if (inviteError) {
+        if (!isExistingUserError(inviteError)) {
+          await admin.from("project_invitations").update({ status: "revoked" }).eq("id", invitation.id);
+          return json({ error: inviteError.message }, 502);
+        }
+        const publicClient = createClient(SUPABASE_URL, ANON_KEY, {
+          auth: { persistSession: false, autoRefreshToken: false },
+        });
+        const { error: otpError } = await publicClient.auth.signInWithOtp({
+          email,
+          options: { shouldCreateUser: false, emailRedirectTo: redirectTo },
+        });
+        if (otpError) {
+          await admin.from("project_invitations").update({ status: "revoked" }).eq("id", invitation.id);
+          return json({ error: otpError.message }, 502);
+        }
+        delivery = "magic_link";
+      }
+
+      return json({ ok: true, email, delivery, expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString() });
+    }
+
+    if (action === "remove") {
+      if (!(await canManageProject(admin, projectId, user.id))) {
+        return json({ error: "เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้น" }, 403);
+      }
+      const memberId = String(body.userId ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(memberId) || memberId === user.id) {
+        return json({ error: "ไม่สามารถนำสมาชิกนี้ออกได้" }, 400);
+      }
+      const { data: member, error: memberError } = await admin
+        .from("project_members")
+        .select("role")
+        .eq("project_id", projectId)
+        .eq("user_id", memberId)
+        .maybeSingle();
+      if (memberError) throw memberError;
+      if (!member || member.role === "owner") return json({ error: "ไม่พบสมาชิกหรือไม่สามารถนำเจ้าของออกได้" }, 404);
+      const { error } = await admin.from("project_members").delete().eq("project_id", projectId).eq("user_id", memberId);
+      if (error) throw error;
+      return json({ ok: true });
+    }
+
+    if (action === "revoke") {
+      if (!(await canManageProject(admin, projectId, user.id))) {
+        return json({ error: "เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้น" }, 403);
+      }
+      const invitationId = String(body.invitationId ?? "");
+      const { error } = await admin
+        .from("project_invitations")
+        .update({ status: "revoked" })
+        .eq("id", invitationId)
+        .eq("project_id", projectId)
+        .eq("status", "pending");
+      if (error) throw error;
+      return json({ ok: true });
+    }
+
+    return json({ error: "Unknown action" }, 400);
+  } catch (error) {
+    console.error("project-invitations:", error);
+    return json({ error: error instanceof Error ? error.message : "เกิดข้อผิดพลาดของเซิร์ฟเวอร์" }, 500);
+  }
+});
