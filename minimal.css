@@ -46,3 +46,8 @@ input:focus,select:focus,textarea:focus{outline:3px solid color-mix(in srgb,var(
 }
 .member-role-select{max-width:150px;min-width:112px;padding:6px 28px 6px 10px;font:inherit;font-size:12px;font-weight:600;border:1px solid var(--minimal-border);border-radius:999px;cursor:pointer}
 .member-role-select:disabled{opacity:.6;cursor:wait}
+
+/* Minimal project title edit affordance */
+.project-title-edit{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.project-title-pencil{appearance:none;border:0!important;background:transparent!important;box-shadow:none!important;padding:2px 4px!important;color:inherit;opacity:.55;line-height:1;font:inherit;font-size:.72em}
+.project-title-pencil:hover,.project-title-pencil:focus-visible{opacity:1;background:transparent!important;outline:1px solid currentColor;outline-offset:2px}
