@@ -84,6 +84,54 @@ async function canViewProject(admin: ReturnType<typeof createClient>, projectId:
   return Boolean(workspaceMember || projectMember);
 }
 
+async function queueProjectInvitationNotification(
+  admin: ReturnType<typeof createClient>,
+  recipientId: string,
+  invitationId: string,
+  projectName: string,
+  inviterName: string,
+  role: string,
+) {
+  const eventKey = `project-invite:${invitationId}`;
+  const { error: notificationError } = await admin
+    .from("app_notifications")
+    .upsert({
+      user_id: recipientId,
+      event_key: eventKey,
+      title: `คำเชิญเข้าร่วมโปรเจกต์: ${projectName}`,
+      body: `${inviterName} เชิญคุณเข้าร่วมในบทบาท${role === "admin" ? "หัวหน้าคุมงาน" : "สมาชิก"}`,
+    }, { onConflict: "user_id,event_key", ignoreDuplicates: true });
+  if (notificationError) throw notificationError;
+
+  const { data: notification, error: savedError } = await admin
+    .from("app_notifications")
+    .select("id")
+    .eq("user_id", recipientId)
+    .eq("event_key", eventKey)
+    .single();
+  if (savedError) throw savedError;
+
+  const { data: subscriptions, error: subscriptionError } = await admin
+    .from("push_subscriptions")
+    .select("id")
+    .eq("user_id", recipientId);
+  if (subscriptionError) throw subscriptionError;
+
+  if (subscriptions?.length) {
+    const deliveries = subscriptions.map((subscription) => ({
+      notification_id: notification.id,
+      subscription_id: subscription.id,
+    }));
+    const { error: deliveryError } = await admin
+      .from("notification_push_deliveries")
+      .upsert(deliveries, {
+        onConflict: "notification_id,subscription_id",
+        ignoreDuplicates: true,
+      });
+    if (deliveryError) throw deliveryError;
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -129,48 +177,16 @@ Deno.serve(async (req: Request) => {
         return { id: invitation.id, projectId: invitation.project_id, projectName: project?.name ?? "โปรเจกต์", role: invitation.role, inviterName: inviterProfile?.display_name || inviterUser?.user?.email || "สมาชิก", expires_at: invitation.expires_at, created_at: invitation.created_at };
       }));
 
-      // Reuse the existing deadline-reminder inbox and Web Push delivery queue.
-      // The unique event key makes the 60-second client poll idempotent.
-      if (result.length) {
-        const notificationRows = result.map((invitation) => ({
-          user_id: user.id,
-          event_key: `project-invite:${invitation.id}`,
-          title: `คำเชิญเข้าร่วมโปรเจกต์: ${invitation.projectName}`,
-          body: `${invitation.inviterName} เชิญคุณเข้าร่วมในบทบาท${invitation.role === "admin" ? "หัวหน้าคุมงาน" : "สมาชิก"}`,
-        }));
-        const { error: notificationError } = await admin
-          .from("app_notifications")
-          .upsert(notificationRows, { onConflict: "user_id,event_key", ignoreDuplicates: true });
-        if (notificationError) throw notificationError;
-
-        const { data: savedNotifications, error: savedError } = await admin
-          .from("app_notifications")
-          .select("id,user_id")
-          .eq("user_id", user.id)
-          .in("event_key", notificationRows.map((row) => row.event_key));
-        if (savedError) throw savedError;
-
-        const { data: subscriptions, error: subscriptionError } = await admin
-          .from("push_subscriptions")
-          .select("id,user_id")
-          .eq("user_id", user.id);
-        if (subscriptionError) throw subscriptionError;
-
-        if (subscriptions?.length && savedNotifications?.length) {
-          const deliveries = savedNotifications.flatMap((notification) =>
-            subscriptions.map((subscription) => ({
-              notification_id: notification.id,
-              subscription_id: subscription.id,
-            }))
-          );
-          const { error: deliveryError } = await admin
-            .from("notification_push_deliveries")
-            .upsert(deliveries, {
-              onConflict: "notification_id,subscription_id",
-              ignoreDuplicates: true,
-            });
-          if (deliveryError) throw deliveryError;
-        }
+      // Materialize each invitation in the shared deadline-reminder inbox and push queue.
+      for (const invitation of result) {
+        await queueProjectInvitationNotification(
+          admin,
+          user.id,
+          invitation.id,
+          invitation.projectName,
+          invitation.inviterName,
+          invitation.role,
+        );
       }
 
       return json({ ok: true, invitations: result });
@@ -348,6 +364,32 @@ Deno.serve(async (req: Request) => {
           emailSent = false;
           emailError = inviteError.message;
         }
+      }
+
+      // If the invitee already has a Taskspace account, enqueue the alert immediately.
+      // The cron sender delivers Push even when their browser is currently closed.
+      let invitee: { id: string } | null = null;
+      for (let page = 1; page <= 10 && !invitee; page++) {
+        const { data: usersPage, error: usersError } = await admin.auth.admin.listUsers({ page, perPage: 1000 });
+        if (usersError) throw usersError;
+        invitee = usersPage.users.find((candidate) => candidate.email?.toLowerCase() === email) ?? null;
+        if (usersPage.users.length < 1000) break;
+      }
+      if (invitee) {
+        const [{ data: projectInfo, error: projectInfoError }, { data: inviterProfile, error: inviterProfileError }] = await Promise.all([
+          admin.from("projects").select("name").eq("id", projectId).single(),
+          admin.from("profiles").select("display_name").eq("id", user.id).maybeSingle(),
+        ]);
+        if (projectInfoError) throw projectInfoError;
+        if (inviterProfileError) throw inviterProfileError;
+        await queueProjectInvitationNotification(
+          admin,
+          invitee.id,
+          invitation.id,
+          projectInfo.name,
+          inviterProfile?.display_name || user.email,
+          role,
+        );
       }
 
       return json({
