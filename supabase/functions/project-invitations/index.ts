@@ -132,6 +132,29 @@ async function queueProjectInvitationNotification(
   }
 }
 
+async function queueAcceptedEmailInvitationNotification(
+  admin: ReturnType<typeof createClient>,
+  user: { id: string; email?: string },
+  invitation: { id: string; project_id: string; invited_by: string; role: string },
+) {
+  const [{ data: project, error: projectError }, { data: inviterProfile, error: profileError }, { data: inviterUser, error: inviterError }] = await Promise.all([
+    admin.from("projects").select("name").eq("id", invitation.project_id).maybeSingle(),
+    admin.from("profiles").select("display_name").eq("id", invitation.invited_by).maybeSingle(),
+    admin.auth.admin.getUserById(invitation.invited_by),
+  ]);
+  if (projectError) throw projectError;
+  if (profileError) throw profileError;
+  if (inviterError) throw inviterError;
+  await queueProjectInvitationNotification(
+    admin,
+    user.id,
+    invitation.id,
+    project?.name ?? "โปรเจกต์",
+    inviterProfile?.display_name || inviterUser?.user?.email || "สมาชิก",
+    invitation.role,
+  );
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return json({ error: "Method not allowed" }, 405);
@@ -197,7 +220,7 @@ Deno.serve(async (req: Request) => {
       if (!/^[0-9a-f-]{36}$/i.test(invitationId)) return json({ error: "รหัสคำเชิญไม่ถูกต้อง" }, 400);
       const { data: invitation, error: invitationError } = await admin
         .from("project_invitations")
-        .select("id,project_id,token_hash,email,status,expires_at")
+.select("id,project_id,token_hash,email,status,expires_at,invited_by,role")
         .eq("id", invitationId)
         .eq("email", user.email.toLowerCase())
         .eq("status", "pending")
@@ -205,6 +228,7 @@ Deno.serve(async (req: Request) => {
         .maybeSingle();
       if (invitationError) throw invitationError;
       if (!invitation) return json({ error: "ไม่พบคำเชิญที่ยังใช้งานได้สำหรับบัญชีนี้" }, 404);
+      await queueAcceptedEmailInvitationNotification(admin, user, invitation);
       const { data: acceptedProjectId, error: acceptError } = await userClient.rpc("accept_project_invitation", { _token_hash: invitation.token_hash });
       if (acceptError) return json({ error: acceptError.message }, 400);
       return json({ ok: true, projectId: acceptedProjectId });
@@ -221,7 +245,18 @@ Deno.serve(async (req: Request) => {
     if (action === "accept") {
       const token = String(body.token ?? "");
       if (!/^[a-f0-9]{64}$/i.test(token)) return json({ error: "ลิงก์คำเชิญไม่ถูกต้อง" }, 400);
-      const { data, error } = await userClient.rpc("accept_project_invitation", { _token_hash: await sha256(token) });
+      const tokenHash = await sha256(token);
+      const { data: invitation, error: invitationLookupError } = await admin
+        .from("project_invitations")
+        .select("id,project_id,invited_by,role")
+        .eq("token_hash", tokenHash)
+        .eq("email", user.email.toLowerCase())
+        .eq("status", "pending")
+        .gt("expires_at", new Date().toISOString())
+        .maybeSingle();
+      if (invitationLookupError) throw invitationLookupError;
+      if (invitation) await queueAcceptedEmailInvitationNotification(admin, user, invitation);
+      const { data, error } = await userClient.rpc("accept_project_invitation", { _token_hash: tokenHash });
       if (error) return json({ error: error.message }, 400);
       return json({ ok: true, projectId: data });
     }
