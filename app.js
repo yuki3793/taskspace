@@ -139,21 +139,12 @@ async function persistTaskToSupabase(task,project,identityMaps){
  addRole(managerId,'manager');
  assigneeIds.forEach(id=>addRole(id,'assignee'));
  workerIds.forEach(id=>addRole(id,'worker'));
- const {data:existing,error:existingError}=await taskspaceSupabase.from('task_participants').select('user_id,roles').eq('task_id',taskId);
- if(existingError)throw existingError;
- const desiredIds=new Set(rolesByUser.keys());
- for(const participant of existing||[]){
-  const nextRoles=(participant.roles||[]).filter(role=>role!=='manager'||participant.user_id===managerId);
-  if(!desiredIds.has(participant.user_id)){
-   const {error}=await taskspaceSupabase.from('task_participants').delete().eq('task_id',taskId).eq('user_id',participant.user_id);
-   if(error)throw error;
-  }else if(nextRoles.length!==(participant.roles||[]).length&&participant.user_id!==managerId){
-   const {error}=await taskspaceSupabase.from('task_participants').update({roles:nextRoles}).eq('task_id',taskId).eq('user_id',participant.user_id);
-   if(error)throw error;
-  }
- }
- const participantRows=[...rolesByUser.entries()].map(([user_id,roles])=>({task_id:taskId,user_id,roles:[...roles]}));
- const {error:participantError}=await taskspaceSupabase.from('task_participants').upsert(participantRows,{onConflict:'task_id,user_id'});
+ const {error:participantError}=await taskspaceSupabase.rpc('replace_task_participants',{
+  _task_id:taskId,
+  _manager_id:managerId,
+  _assignee_ids:assigneeIds,
+  _worker_ids:workerIds
+ });
  if(participantError)throw participantError;
  const progressRows=Object.entries(task.progressByUser||{}).map(([email,value])=>{
   const userId=emailToUser.get(String(email).toLowerCase());
