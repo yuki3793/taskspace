@@ -263,6 +263,18 @@ Deno.serve(async (req: Request) => {
 
     if (!/^[0-9a-f-]{36}$/i.test(projectId)) return json({ error: "รหัสโปรเจกต์ไม่ถูกต้อง" }, 400);
 
+    if (action === "get_project") {
+      if (!(await canViewProject(admin, projectId, user.id))) {
+        return json({ error: "คุณไม่มีสิทธิ์เข้าถึงโปรเจกต์นี้" }, 403);
+      }
+      const { data: project, error: projectError } = await admin
+        .from("projects").select("id,name,description,due_date,created_by")
+        .eq("id", projectId).is("deleted_at", null).maybeSingle();
+      if (projectError) throw projectError;
+      if (!project) return json({ error: "ไม่พบโปรเจกต์หรือโปรเจกต์ถูกลบแล้ว" }, 404);
+      return json({ ok: true, project });
+    }
+
     if (action === "list") {
       const canView = await canViewProject(admin, projectId, user.id);
       if (!canView) return json({ error: "คุณไม่มีสิทธิ์ดูสมาชิกโปรเจกต์นี้" }, 403);
