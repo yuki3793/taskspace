@@ -48,6 +48,27 @@ async function getPersonalWorkspaceId(){
  if(!data?.id)throw new Error('ไม่พบ Personal Workspace ของบัญชีนี้');
  return data.id;
 }
+async function callProjectInvitations(payload){
+ const {data,error}=await taskspaceSupabase.functions.invoke('project-invitations',{body:payload});
+ if(error)throw new Error(error.message||'เรียกใช้ระบบคำเชิญไม่สำเร็จ');
+ if(data?.error)throw new Error(data.error);
+ return data||{};
+}
+async function syncProjectMembers(project,localProjectId){
+ if(!project?.supabaseId)throw new Error('โปรเจกต์นี้ยังไม่ซิงก์กับเซิร์ฟเวอร์');
+ const result=await callProjectInvitations({action:'list',projectId:project.supabaseId});
+ projectMembers=projectMembers.filter(member=>Number(member.projectId)!==Number(localProjectId));
+ (result.members||[]).forEach(member=>projectMembers.push({
+  id:member.userId,supabaseUserId:member.userId,projectId:localProjectId,
+  name:member.name||member.email,email:member.email,role:member.role,status:'accepted'
+ }));
+ if(result.isOwner)ensureOwner(localProjectId);
+ else if(result.canManage&&!projectMembers.some(member=>Number(member.projectId)===Number(localProjectId)&&['owner','admin'].includes(member.role))){
+  projectMembers.push({id:'workspace-admin-'+localProjectId,projectId:localProjectId,name:profile.name,email:currentEmail(),role:'admin',status:'accepted'});
+ }
+ save();
+ return result;
+}
 async function syncProjectFavorite(project){
  if(!authUser||!project.supabaseId)return;
  if(project.favorite){
@@ -75,7 +96,7 @@ async function persistProjectToSupabase(project,{syncFavorite=true}={}){
   if(error)throw error;
   const projectId=typeof data==='string'?data:data?.id;
   if(!projectId)throw new Error('สร้างโปรเจกต์ไม่สำเร็จ: เซิร์ฟเวอร์ไม่ได้ส่งรหัสโปรเจกต์กลับมา');
-  project.supabaseId=projectId;
+  project.supabaseId=projectId;project.createdBy=authUser.id;
   if(project.deletedAt){const {error:deleteError}=await taskspaceSupabase.from('projects').update({deleted_at:project.deletedAt}).eq('id',data.id);if(deleteError)throw deleteError;}
  }
  if(syncFavorite)await syncProjectFavorite(project);
@@ -86,7 +107,7 @@ async function syncProjectsWithSupabase(){
  // Fetch the remote project list and favorites once instead of issuing
  // several sequential reads for every local project.
  const [{data:remoteRows,error:remoteError},{data:favoriteRows,error:favoriteError}]=await Promise.all([
-  taskspaceSupabase.from('projects').select('id,name,description,due_date').is('deleted_at',null).order('created_at'),
+  taskspaceSupabase.from('projects').select('id,name,description,due_date,created_by').is('deleted_at',null).order('created_at'),
   taskspaceSupabase.from('project_favorites').select('project_id').eq('user_id',authUser.id)
  ]);
  if(remoteError)throw remoteError;
@@ -110,7 +131,8 @@ async function syncProjectsWithSupabase(){
    const projectId=typeof data==='string'?data:data?.id;
    if(!projectId)throw new Error('สร้างโปรเจกต์ไม่สำเร็จ: เซิร์ฟเวอร์ไม่ได้ส่งรหัสโปรเจกต์กลับมา');
    project.supabaseId=projectId;
-   remoteById.set(projectId,{id:projectId,name:project.name,description:project.desc||null,due_date:project.deadline||null});
+   project.createdBy=authUser.id;
+   remoteById.set(projectId,{id:projectId,name:project.name,description:project.desc||null,due_date:project.deadline||null,created_by:authUser.id});
   }));
  }
 
@@ -141,10 +163,10 @@ async function syncProjectsWithSupabase(){
  for(const row of remoteById.values()){
   let local=projects.find(project=>project.supabaseId===row.id);
   if(!local){
-   local={id:Date.now()+Math.floor(Math.random()*100000),supabaseId:row.id,name:row.name,desc:row.description||'',deadline:row.due_date||'',favorite:favoriteIds.has(row.id)};
+   local={id:Date.now()+Math.floor(Math.random()*100000),supabaseId:row.id,createdBy:row.created_by,name:row.name,desc:row.description||'',deadline:row.due_date||'',favorite:favoriteIds.has(row.id)};
    projects.push(local);
-   ensureOwner(local.id);
   }else{
+   local.createdBy=row.created_by;
    local.favorite=favoriteIds.has(row.id);
   }
  }
@@ -154,12 +176,12 @@ async function syncProjectsWithSupabase(){
 const daysUntil=date=>Math.round((new Date(date+'T00:00:00')-new Date(todayISO()+'T00:00:00'))/86400000);
 const projectMembersFor=id=>projectMembers.filter(m=>Number(m.projectId)===Number(id)&&m.status!=='removed');
 function ensureOwner(id){
- if(!projectMembers.some(m=>Number(m.projectId)===Number(id)&&m.role==='owner')){
+ if(!projectMembers.some(m=>Number(m.projectId)===Number(id)&&String(m.email||'').toLowerCase()===currentEmail())){
   projectMembers.push({id:`owner-${id}`,projectId:id,name:profile.name,email:currentEmail(),role:'owner',status:'accepted'});
   save();
  }
 }
-function isProjectManager(id){return projectMembersFor(id).some(m=>m.email.toLowerCase()===currentEmail()&&['owner','admin'].includes(m.role));}
+function isProjectManager(id){return projectMembersFor(id).some(m=>String(m.email||'').toLowerCase()===currentEmail()&&['owner','admin'].includes(m.role));}
 function isTaskManager(t){return isProjectManager(t.projectId)||(t.taskManager||'').toLowerCase()===currentEmail();}
 function canSeeTask(t){return isProjectManager(t.projectId)||isTaskManager(t)||((t.workers||t.assignees||[]).map(x=>x.toLowerCase()).includes(currentEmail()));}
 function canEditTask(t){return isTaskManager(t);}
@@ -252,7 +274,7 @@ function renderHome(){
    if(!name){form.elements.name.focus();return showNotice('กรุณากรอกชื่อโปรเจกต์');}
    if(!deadline){form.elements.deadline.focus();return showNotice('กรุณาเลือกกำหนดส่ง');}
    form.dataset.submitting='true';if(submitButton){submitButton.disabled=true;submitButton.textContent='กำลังสร้าง...';}
-   const newProject={id:Date.now(),name,desc,deadline,favorite:false};
+   const newProject={id:Date.now(),name,desc,deadline,favorite:false,createdBy:authUser.id};
    projects.push(newProject);
    projectMembers.push({id:'owner-'+newProject.id,projectId:newProject.id,name:profile.name,email:currentEmail(),role:'owner',status:'accepted'});
    save();
@@ -278,24 +300,51 @@ function renderProject(){
  const id=Number(new URLSearchParams(location.search).get('id'))||projects[0]?.id;
  const project=projects.find(p=>p.id===id&&!p.deletedAt);
  if(!project){location.href='index.html';return;}
- ensureOwner(id);
+ if(project.createdBy===authUser?.id)ensureOwner(id);
  const projectTasks=tasks.filter(t=>Number(t.projectId)===Number(id));
  const visibleTasks=projectTasks.filter(canSeeTask);
  const month=viewDate.getMonth(),year=viewDate.getFullYear(),first=new Date(year,month,1),start=(first.getDay()+6)%7,days=new Date(year,month+1,0).getDate(),prevDays=new Date(year,month,0).getDate();
  const dateAt=i=>{let n,d;if(i<start){n=prevDays-start+i+1;d=new Date(year,month-1,n);}else if(i>=start+days){n=i-start-days+1;d=new Date(year,month+1,n);}else{n=i-start+1;d=new Date(year,month,n);}return {n,iso:dateISO(d),other:i<start||i>=start+days};};
  const cells=Array.from({length:42},(_,i)=>{const {n,iso,other}=dateAt(i);const events=visibleTasks.filter(t=>t.date<=iso&&t.deadline>=iso);const bars=events.slice(0,4).map(t=>{const a=iso===t.date,b=iso===t.deadline,label=a||(i%7===0&&t.date<iso);return `<button class="event-segment ${a?'start':''} ${b?'end':''}" data-calendar-task="${t.id}" style="--event-color:${esc(taskColor(t))}">${label?esc(t.title):'&nbsp;'}</button>`;}).join('');return `<div class="day ${other?'other':''} ${iso===todayISO()?'today':''}" data-date="${iso}"><div class="day-head"><span class="day-num">${n}</span>${events.length?'<span class="day-count">'+events.length+' งาน</span>':''}</div><div class="day-events">${bars}${events.length>4?'<div class="event-overflow">+'+(events.length-4)+' งาน</div>':''}</div></div>`;}).join('');
  $('#app').innerHTML=navbar('project')+`<div class="layout"><main class="main"><div class="page-head project-page-head"><a class="btn back-home" href="index.html">← กลับหน้า หน้าหลัก</a><div class="project-heading"><div class="eyebrow">ปฏิทินโปรเจกต์</div><h1 class="page-title">${esc(project.name)}</h1><p class="sub">${esc(project.desc)}</p></div><div class="project-actions"><button class="btn" id="manageMembers">สมาชิก</button><button class="btn primary" id="newTask">＋ เพิ่ม To-do</button></div></div>${projectDashboard(projectTasks)}<div class="page-head"><div class="calendar-toolbar"><button class="btn" id="prevMonth">‹</button><div class="month-label">${new Intl.DateTimeFormat('th-TH',{month:'long',year:'numeric'}).format(viewDate)}</div><button class="btn" id="nextMonth">›</button><button class="btn small" id="todayBtn">วันนี้</button></div></div><div class="calendar"><div class="weekdays">${['จันทร์','อังคาร','พุธ','พฤหัส','ศุกร์','เสาร์','อาทิตย์'].map(x=>'<div>'+x+'</div>').join('')}</div><div class="calendar-grid">${cells}</div></div><p class="sub calendar-hint">คลิกวันที่เพื่อดูงาน · คลิกงานเพื่อแก้ไข · แถบสีแสดงช่วงวันที่</p>${isProjectManager(id)?'<div class="project-bottom-actions"><button class="btn danger-outline" id="deleteProject">ลบโปรเจกต์</button></div>':''}</main>${projectSidePanel(id,projectTasks)}</div>
- <div class="modal-backdrop" id="membersModal"><section class="modal members-modal"><div class="modal-heading-row"><div><h2>สมาชิกโปรเจกต์</h2><p>หัวหน้าโปรเจกต์สามารถเพิ่มสมาชิกและแต่งตั้งหัวหน้าคุมงาน</p></div><button class="icon-close" id="closeMembers">×</button></div><div class="demo-notice">Prototype: รายชื่อสมาชิกเก็บใน Browser นี้ ยังไม่ได้ส่งคำเชิญจริง</div><form id="inviteMemberForm"><div class="field"><label>ชื่อ</label><input name="name" required></div><div class="field"><label>อีเมล</label><input type="email" name="email" required></div><div class="field"><label>บทบาทในโปรเจกต์</label><select name="role"><option value="member">สมาชิก</option><option value="admin">หัวหน้าคุมงาน</option></select></div><button class="btn primary">＋ เพิ่มสมาชิก</button></form><div class="members-divider"></div><div id="membersList"></div></section></div>
+ <div class="modal-backdrop" id="membersModal"><section class="modal members-modal"><div class="modal-heading-row"><div><h2>สมาชิกโปรเจกต์</h2><p>หัวหน้าโปรเจกต์สามารถเพิ่มสมาชิกและแต่งตั้งหัวหน้าคุมงาน</p></div><button class="icon-close" id="closeMembers">×</button></div><p class="sub">ส่งคำเชิญไปยังอีเมลของเพื่อน เมื่อยืนยันแล้วจะเข้าถึงโปรเจกต์นี้ได้</p><form id="inviteMemberForm"><div class="field"><label>อีเมลผู้รับคำเชิญ</label><input type="email" name="email" autocomplete="email" required></div><div class="field"><label>บทบาทในโปรเจกต์</label><select name="role"><option value="member">สมาชิก</option><option value="admin">หัวหน้าคุมงาน</option></select></div><button class="btn primary" id="inviteMemberSubmit">ส่งคำเชิญ</button></form><div id="pendingInvitations"></div><div class="members-divider"></div><div id="membersList"></div></section></div>
  <div class="modal-backdrop" id="taskModal"><form class="modal task-modal" id="taskForm"><h2 id="taskModalTitle">สร้างงาน</h2><p id="taskModalSubtitle">กำหนดรายละเอียดและผู้รับผิดชอบ</p><div class="field"><label>ชื่องาน</label><input name="title" required maxlength="100"></div><div class="field"><label>คำอธิบาย</label><textarea name="desc"></textarea></div><div class="form-grid"><div class="field"><label>วันที่เริ่ม</label><input name="date" type="date" required></div><div class="field"><label>วันที่ต้องส่ง</label><input name="deadline" type="date" required></div></div><div class="field"><label>หัวหน้าคุมงาน</label><select name="taskManager"></select></div><div class="field"><label>ผู้รับผิดชอบงาน (ผู้ที่รับผิดชอบการส่งงาน)</label><div id="assigneeChoices" class="choice-list"></div></div><div class="field"><label>คนที่สามารถทำงานนี้ได้</label><div id="workerChoices" class="choice-list"></div><small class="field-help">เฉพาะรายชื่อในกลุ่มนี้เท่านั้นที่เห็นงานนี้ สมาชิกที่ไม่อยู่ในรายชื่อจะไม่เห็นรายละเอียดงาน</small></div><div class="field"><label>แจ้งเตือนเริ่มต้น (ตั้งโดยผู้เพิ่มงาน)</label><select name="reminder"><option value="none">ไม่แจ้งเตือน</option><option value="0">วันครบกำหนด</option><option value="1">ก่อนกำหนด 1 วัน</option><option value="3">ก่อนกำหนด 3 วัน</option><option value="7">ก่อนกำหนด 7 วัน</option></select></div><div class="field"><label>สีเริ่มต้นของงาน</label><div id="colorPicker"></div><input type="hidden" name="color" value="#2878e5"></div><div class="form-actions"><button type="button" class="btn danger-outline" id="deleteTask" style="margin-right:auto">ลบ To-do</button><button type="button" class="btn" data-close-task>กลับ</button><button class="btn primary" id="saveTaskBtn">สร้างงาน</button></div></form></div>
  <div class="modal-backdrop" id="submitModal"><section class="modal celebration-modal"><div class="celebration-mark">✓</div><h2>ยินดีด้วย!</h2><p id="submitMessage">ส่งงานเรียบร้อยแล้ว</p><div class="form-actions"><button class="btn primary" id="closeSubmit">ตกลง</button></div></section></div>
  <div class="modal-backdrop" id="dayModal"><section class="modal"><h2 id="dayTitle">งานในวันนี้</h2><div id="dayTasks"></div><div class="form-actions"><button class="btn" id="closeDay">ปิด</button><button class="btn primary" id="addDayTask">＋ เพิ่มงานวันนี้</button></div></section></div><div class="modal-backdrop" id="reminderModal"><section class="modal"><h2 id="reminderTitle">ตั้งเวลาแจ้งเตือน</h2><p>ตั้งค่าเฉพาะบัญชีของคุณ</p><div class="field"><label>แจ้งเตือน</label><select id="reminderDays"><option value="none">ไม่แจ้งเตือน</option><option value="inherit">ใช้ค่าเริ่มต้นจากหัวหน้างาน</option><option value="0">วันครบกำหนด</option><option value="1">ก่อน 1 วัน</option><option value="3">ก่อน 3 วัน</option><option value="7">ก่อน 7 วัน</option></select></div><div class="field"><label>เวลาแจ้งเตือน</label><input type="time" id="reminderClock" value="09:00"></div><div class="form-actions"><button type="button" class="btn" id="closeReminder">กลับ</button><button type="button" class="btn primary" id="saveReminder">บันทึก</button></div></section></div>`;
  bindBackdropDismiss(); bindNav();bindSideActions();
  const managerSelect=$('#taskForm').elements.taskManager;managerSelect.innerHTML=projectMembersFor(id).map(m=>'<option value="'+esc(m.email)+'">'+esc(m.name)+' · '+esc(m.email)+'</option>').join('');
- const renderMembers=()=>{const list=projectMembersFor(id);$('#membersList').innerHTML=list.map(m=>`<div class="member-row"><div class="member-avatar">${initials(m.name)}</div><div class="member-info"><strong>${esc(m.name)}</strong><small>${esc(m.email)}</small></div><span class="member-role">${m.role==='owner'?'หัวหน้าโปรเจกต์':m.role==='admin'?'หัวหน้าคุมงาน':'สมาชิก'}</span>${m.role!=='owner'?'<button class="member-remove" data-remove-member="'+esc(m.id)+'">นำออก</button>':''}</div>`).join('');$$('[data-remove-member]').forEach(b=>b.onclick=()=>{if(!isProjectManager(id)){showNotice('เฉพาะหัวหน้าโปรเจกต์เท่านั้น');return;}projectMembers=projectMembers.filter(m=>String(m.id)!==b.dataset.removeMember);save();renderMembers();});};
+ let pendingInvitations=[];
+ const renderMembers=()=>{
+  const list=projectMembersFor(id);
+  $('#membersList').innerHTML='<div class="members-list-head"><strong>สมาชิกที่เข้าร่วมแล้ว</strong><span>'+list.length+' คน</span></div>'+list.map(m=>`<div class="member-row"><div class="member-avatar">${initials(m.name)}</div><div class="member-info"><strong>${esc(m.name)}</strong><small>${esc(m.email)}</small></div><span class="member-role ${m.role}">${m.role==='owner'?'เจ้าของ':m.role==='admin'?'ผู้ดูแล':'สมาชิก'}</span>${m.role!=='owner'&&m.supabaseUserId?'<button class="member-remove" data-remove-member="'+esc(m.supabaseUserId)+'">นำออก</button>':''}</div>`).join('')||'<div class="empty">ยังไม่มีสมาชิกอื่น</div>';
+  $('#pendingInvitations').innerHTML=pendingInvitations.length?'<div class="members-list-head"><strong>รอการตอบรับ</strong><span>'+pendingInvitations.length+' รายการ</span></div>'+pendingInvitations.map(inv=>`<div class="member-row"><div class="member-avatar">✉</div><div class="member-info"><strong>${esc(inv.email)}</strong><small>หมดอายุ ${new Date(inv.expires_at).toLocaleDateString('th-TH')}</small></div><span class="member-status pending">รอตอบรับ</span><button class="member-remove" data-revoke-invitation="${esc(inv.id)}">ยกเลิก</button></div>`).join(''):'';
+  $('[data-remove-member]').forEach(button=>button.onclick=async()=>{
+   if(!isProjectManager(id))return showNotice('เฉพาะผู้ดูแลโปรเจกต์เท่านั้น');
+   try{await callProjectInvitations({action:'remove',projectId:project.supabaseId,userId:button.dataset.removeMember});const data=await syncProjectMembers(project,id);pendingInvitations=data.invitations||[];renderMembers();showNotice('นำสมาชิกออกแล้ว');}
+   catch(error){showNotice('นำสมาชิกออกไม่สำเร็จ: '+error.message);}
+  });
+  $('[data-revoke-invitation]').forEach(button=>button.onclick=async()=>{
+   try{await callProjectInvitations({action:'revoke',projectId:project.supabaseId,invitationId:button.dataset.revokeInvitation});const data=await syncProjectMembers(project,id);pendingInvitations=data.invitations||[];renderMembers();showNotice('ยกเลิกคำเชิญแล้ว');}
+   catch(error){showNotice('ยกเลิกคำเชิญไม่สำเร็จ: '+error.message);}
+  });
+ };
  $('#deleteProject')?.addEventListener('click',()=>{if(!isProjectManager(id))return showNotice('เฉพาะเจ้าของโปรเจกต์เท่านั้นที่ลบได้');askConfirm('ต้องการลบโปรเจกต์ "'+project.name+'" ใช่ไหม? ข้อมูลจะถูกซ่อนและยังเก็บไว้',async()=>{project.deletedAt=new Date().toISOString();save();try{await persistProjectToSupabase(project);}catch(error){showNotice('ซ่อนโปรเจกต์ในเครื่องแล้ว แต่ซิงก์ไป Supabase ไม่สำเร็จ: '+error.message);}location.href='index.html';});});
- $('#manageMembers').onclick=()=>{showModalStep('membersModal');renderMembers();};
+ $('#manageMembers').onclick=async()=>{showModalStep('membersModal');try{const data=await syncProjectMembers(project,id);pendingInvitations=data.invitations||[];renderMembers();}catch(error){showNotice('โหลดสมาชิกไม่สำเร็จ: '+error.message);}};
  $('#closeMembers').onclick=()=>closeModalStep('membersModal');
- $('#inviteMemberForm').onsubmit=e=>{e.preventDefault();if(!isProjectManager(id)){showNotice('เฉพาะหัวหน้าโปรเจกต์เท่านั้น');return;}const f=new FormData(e.currentTarget),email=String(f.get('email')).trim().toLowerCase();if(projectMembersFor(id).some(m=>m.email.toLowerCase()===email)){showNotice('อีเมลนี้เป็นสมาชิกแล้ว');return;}projectMembers.push({id:'member-'+Date.now(),projectId:id,name:f.get('name'),email,role:f.get('role'),status:'accepted'});save();e.currentTarget.reset();renderMembers();};
+ $('#inviteMemberForm').onsubmit=async e=>{
+  e.preventDefault();
+  if(!isProjectManager(id)){showNotice('เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้น');return;}
+  const form=e.currentTarget,values=new FormData(form),email=String(values.get('email')||'').trim().toLowerCase(),button=$('#inviteMemberSubmit');
+  if(!email)return;
+  button.disabled=true;button.textContent='กำลังส่งคำเชิญ...';
+  try{
+   await callProjectInvitations({action:'invite',projectId:project.supabaseId,email,role:values.get('role')});
+   form.reset();
+   const data=await syncProjectMembers(project,id);pendingInvitations=data.invitations||[];renderMembers();
+   showNotice('ส่งคำเชิญไปยัง '+email+' แล้ว');
+  }catch(error){showNotice('ส่งคำเชิญไม่สำเร็จ: '+error.message);}
+  finally{button.disabled=false;button.textContent='ส่งคำเชิญ';}
+ };
  $('#prevMonth').onclick=()=>{viewDate=new Date(year,month-1,1);renderProject();};$('#nextMonth').onclick=()=>{viewDate=new Date(year,month+1,1);renderProject();};$('#todayBtn').onclick=()=>{viewDate=new Date();renderProject();};
  const memberOptions=projectMembersFor(id);
  function renderChoices(container,name,selected=[]){$(container).innerHTML=memberOptions.map(m=>`<label class="choice-item"><input type="checkbox" name="${name}" value="${esc(m.email)}" ${selected.map(x=>x.toLowerCase()).includes(m.email.toLowerCase())?'checked':''}><span>${esc(m.name)} <small>${esc(m.email)}</small></span></label>`).join('')||'<small>เพิ่มสมาชิกโปรเจกต์ก่อน</small>';}
@@ -422,7 +471,27 @@ async function bootTaskspace(){
  if(isRecovery){renderAuth('forgot');return;}
  const {data:profileRow,error:profileError}=await taskspaceSupabase.from('profiles').select('display_name').eq('id',authUser.id).maybeSingle();
  if(profileError){showNotice('โหลดโปรไฟล์ไม่สำเร็จ: '+profileError.message);return;}
- profile={name:profileRow?.display_name||authUser.user_metadata?.display_name||authUser.email?.split('@')[0]||'ผู้ใช้งาน',email:authUser.email||'',photo:profile.photo||''};try{await syncProjectsWithSupabase();}catch(syncError){console.error('Taskspace project sync failed:',syncError);showNotice('ซิงก์โปรเจกต์กับ Supabase ไม่สำเร็จ ข้อมูลในเครื่องยังอยู่: '+syncError.message);}save();
+ profile={name:profileRow?.display_name||authUser.user_metadata?.display_name||authUser.email?.split('@')[0]||'ผู้ใช้งาน',email:authUser.email||'',photo:profile.photo||''};try{await syncProjectsWithSupabase();}catch(syncError){console.error('Taskspace project sync failed:',syncError);showNotice('ซิงก์โปรเจกต์กับ Supabase ไม่สำเร็จ ข้อมูลในเครื่องยังอยู่: '+syncError.message);}
+ const inviteToken=new URLSearchParams(location.search).get('invite');
+ if(inviteToken){
+  const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('invite');history.replaceState({},'',cleanUrl.pathname+cleanUrl.search+cleanUrl.hash);
+  try{
+   const accepted=await callProjectInvitations({action:'accept',token:inviteToken});
+   await syncProjectsWithSupabase();
+   const acceptedProject=projects.find(item=>item.supabaseId===accepted.projectId);
+   if(acceptedProject){location.replace('project.html?id='+acceptedProject.id);return;}
+   showNotice('รับคำเชิญแล้ว แต่ไม่พบโปรเจกต์ในรายการ');
+  }catch(inviteError){showNotice('รับคำเชิญไม่สำเร็จ: '+inviteError.message);}
+ }
+ if(page==='project'){
+  const localProjectId=Number(new URLSearchParams(location.search).get('id'))||projects[0]?.id;
+  const currentProject=projects.find(item=>Number(item.id)===Number(localProjectId)&&!item.deletedAt);
+  if(currentProject?.supabaseId){
+   try{await syncProjectMembers(currentProject,localProjectId);}
+   catch(memberError){console.error('Taskspace member sync failed:',memberError);showNotice('โหลดสมาชิกโปรเจกต์ไม่สำเร็จ: '+memberError.message);}
+  }
+ }
+ save();
  if(page==='home'){renderHome();checkReminders();}
  else if(page==='project'){renderProject();checkReminders();}
  else if(page==='notifications')renderNotifications();
