@@ -204,7 +204,7 @@ async function persistTaskToSupabase(task,project,identityMaps){
     _worker_ids:workerIds
    }).then(({error})=>{if(error)throw error;})
   ];
-  if(progressRows.length)writes.push(taskspaceSupabase.from('task_progress').upsert(progressRows,{onConflict:'task_id,user_id'}).then(({error})=>{if(error)throw error;}));
+  if(progressRows.length)writes.push(Promise.all(progressRows.map(row=>taskspaceSupabase.rpc('taskspace_set_task_progress',{_task_id:row.task_id,_user_id:row.user_id,_progress:row.progress}))).then(results=>{const failed=results.find(result=>result.error);if(failed)throw failed.error;}));
   await Promise.all(writes);
  }catch(error){
   if(creatingTask){
@@ -313,8 +313,8 @@ async function updateOwnTaskProgress(task,value){
    const people=task.assignees?.length?task.assignees:[currentEmail()];
    const rows=people.map(email=>({task_id:task.supabaseId,user_id:maps.emailToUser.get(String(email).toLowerCase()),progress:value,updated_at:new Date().toISOString()})).filter(row=>row.user_id);
    if(rows.length!==people.length)throw new Error('ไม่พบผู้รับผิดชอบบางคนในโปรเจกต์');
-   const {error}=await taskspaceSupabase.from('task_progress').upsert(rows,{onConflict:'task_id,user_id'});
-   if(error)throw error;
+   const results=await Promise.all(rows.map(row=>taskspaceSupabase.rpc('taskspace_set_task_progress',{_task_id:row.task_id,_user_id:row.user_id,_progress:row.progress})));
+   const failed=results.find(result=>result.error);if(failed)throw failed.error;
   }
  }catch(error){
   task.progressByUser=previous;
@@ -353,8 +353,13 @@ async function persistProjectToSupabase(project,{syncFavorite=true}={}){
  if(!authUser)throw new Error('ยังไม่พบเซสชันผู้ใช้ กรุณาเข้าสู่ระบบใหม่');
  const workspaceId=await getPersonalWorkspaceId();
  if(project.supabaseId){
-  const {error}=await taskspaceSupabase.from('projects').update({name:project.name,description:project.desc||null,due_date:project.deadline||null,...(project.deletedAt?{deleted_at:project.deletedAt}:{})}).eq('id',project.supabaseId);
-  if(error)throw error;
+  if(project.deletedAt){
+   const {error}=await taskspaceSupabase.rpc('taskspace_soft_delete_project',{_project_id:project.supabaseId,_deleted_at:project.deletedAt});
+   if(error)throw error;
+  }else{
+   const {error}=await taskspaceSupabase.from('projects').update({name:project.name,description:project.desc||null,due_date:project.deadline||null}).eq('id',project.supabaseId);
+   if(error)throw error;
+  }
  }else{
   const {data,error}=await taskspaceSupabase.rpc('create_project',{
    _name:project.name,
@@ -366,7 +371,7 @@ async function persistProjectToSupabase(project,{syncFavorite=true}={}){
   const projectId=typeof data==='string'?data:data?.id;
   if(!projectId)throw new Error('สร้างโปรเจกต์ไม่สำเร็จ: เซิร์ฟเวอร์ไม่ได้ส่งรหัสโปรเจกต์กลับมา');
   project.supabaseId=projectId;project.createdBy=authUser.id;
-  if(project.deletedAt){const {error:deleteError}=await taskspaceSupabase.from('projects').update({deleted_at:project.deletedAt}).eq('id',data.id);if(deleteError)throw deleteError;}
+  if(project.deletedAt){const {error:deleteError}=await taskspaceSupabase.rpc('taskspace_soft_delete_project',{_project_id:projectId,_deleted_at:project.deletedAt});if(deleteError)throw deleteError;}
  }
  if(syncFavorite)await syncProjectFavorite(project);
  save();
@@ -408,7 +413,10 @@ async function syncProjectsWithSupabase(){
  // Preserve local soft-deletion state without rewriting every existing row.
  const deletedProjects=projects.filter(p=>p.deletedAt&&p.supabaseId&&remoteById.has(p.supabaseId));
  await Promise.all(deletedProjects.map(async project=>{
-  const {error}=await taskspaceSupabase.from('projects').update({deleted_at:project.deletedAt}).eq('id',project.supabaseId);
+  const {error}=await taskspaceSupabase.rpc('taskspace_soft_delete_project',{
+   _project_id:project.supabaseId,
+   _deleted_at:project.deletedAt
+  });
   if(error)throw error;
   remoteById.delete(project.supabaseId);
  }));
