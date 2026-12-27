@@ -560,10 +560,29 @@ Deno.serve(async (req: Request) => {
         return json({ error: "เฉพาะเจ้าของหลักหรือผู้ดูแล Workspace เท่านั้นที่แต่งตั้งหัวหน้าคุมงานได้" }, 403);
       }
 
-      const { error: updateError } = await admin.from("project_members")
-        .update({ role }).eq("project_id", projectId).eq("user_id", memberId);
+      const { error: updateError } = await admin.rpc("taskspace_update_project_member_role", {
+        _project_id: projectId,
+        _user_id: memberId,
+        _role: role,
+      });
       if (updateError) throw updateError;
       return json({ ok: true, role });
+    }
+
+    if (action === "rename_project") {
+      if (!(await canManageProject(admin, projectId, user.id))) {
+        return json({ error: "เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้นที่แก้ไขชื่อได้" }, 403);
+      }
+      const name = String(body.name ?? "").trim();
+      if (!name || name.length > 60) {
+        return json({ error: "ชื่อโปรเจกต์ต้องมีความยาว 1–60 ตัวอักษร" }, 400);
+      }
+      const { error: renameError } = await admin.rpc("taskspace_rename_project", {
+        _project_id: projectId,
+        _name: name,
+      });
+      if (renameError) throw renameError;
+      return json({ ok: true, name });
     }
 
     if (action === "remove") {
