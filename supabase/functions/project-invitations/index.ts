@@ -210,6 +210,14 @@ Deno.serve(async (req: Request) => {
       return json({ ok: true, projectId: acceptedProjectId });
     }
 
+    if (action === "accept_link") {
+      const token = String(body.token ?? "");
+      if (!/^[a-f0-9]{64}$/i.test(token)) return json({ error: "ลิงก์เชิญไม่ถูกต้อง" }, 400);
+      const { data, error } = await userClient.rpc("accept_project_invite_link", { _token_hash: await sha256(token) });
+      if (error) return json({ error: error.message }, 400);
+      return json({ ok: true, projectId: data });
+    }
+
     if (action === "accept") {
       const token = String(body.token ?? "");
       if (!/^[a-f0-9]{64}$/i.test(token)) return json({ error: "ลิงก์คำเชิญไม่ถูกต้อง" }, 400);
@@ -238,16 +246,26 @@ Deno.serve(async (req: Request) => {
       if (membersError) throw membersError;
 
       let invitations: unknown[] = [];
+      let inviteLinks: unknown[] = [];
       if (canManage) {
-        const { data, error } = await admin
-          .from("project_invitations")
-          .select("id,email,role,status,expires_at,created_at")
-          .eq("project_id", projectId)
-          .eq("status", "pending")
-          .gt("expires_at", new Date().toISOString())
-          .order("created_at", { ascending: false });
-        if (error) throw error;
-        invitations = data ?? [];
+        const [{ data: invitationRows, error: invitationError }, { data: linkRows, error: linkError }] = await Promise.all([
+          admin.from("project_invitations")
+            .select("id,email,role,status,expires_at,created_at")
+            .eq("project_id", projectId)
+            .eq("status", "pending")
+            .gt("expires_at", new Date().toISOString())
+            .order("created_at", { ascending: false }),
+          admin.from("project_invite_links")
+            .select("id,max_uses,uses_count,expires_at,created_at,status")
+            .eq("project_id", projectId)
+            .eq("status", "active")
+            .gt("expires_at", new Date().toISOString())
+            .order("created_at", { ascending: false }),
+        ]);
+        if (invitationError) throw invitationError;
+        if (linkError) throw linkError;
+        invitations = invitationRows ?? [];
+        inviteLinks = linkRows ?? [];
       }
       const memberList = (members ?? []).map((member) => ({
         id: member.user_id,
@@ -280,7 +298,57 @@ Deno.serve(async (req: Request) => {
         isOwner: projectMeta.created_by === user.id,
         members: memberList,
         invitations,
+        inviteLinks,
       });
+    }
+
+    if (action === "create_link") {
+      if (!(await canManageProject(admin, projectId, user.id))) {
+        return json({ error: "เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้นที่สร้างลิงก์เชิญได้" }, 403);
+      }
+      const maxUses = Number(body.maxUses ?? 1);
+      const expiresInDays = Number(body.expiresInDays ?? 7);
+      if (![1, 5, 10, 25].includes(maxUses)) return json({ error: "จำนวนการใช้ลิงก์ไม่ถูกต้อง" }, 400);
+      if (![1, 7, 30].includes(expiresInDays)) return json({ error: "ระยะเวลาหมดอายุไม่ถูกต้อง" }, 400);
+
+      const token = newToken();
+      const expiresAt = new Date(Date.now() + expiresInDays * 24 * 60 * 60 * 1000).toISOString();
+      const { data: inviteLink, error: linkError } = await admin
+        .from("project_invite_links")
+        .insert({
+          project_id: projectId,
+          created_by: user.id,
+          token_hash: await sha256(token),
+          role: "member",
+          max_uses: maxUses,
+          expires_at: expiresAt,
+        })
+        .select("id,max_uses,uses_count,expires_at,created_at,status")
+        .single();
+      if (linkError) throw linkError;
+
+      const inviteUrl = new URL("/index.html", SITE_URL);
+      inviteUrl.searchParams.set("invite_link", token);
+      return json({ ok: true, inviteLink, inviteUrl: inviteUrl.toString() });
+    }
+
+    if (action === "revoke_link") {
+      if (!(await canManageProject(admin, projectId, user.id))) {
+        return json({ error: "เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้นที่ยกเลิกลิงก์เชิญได้" }, 403);
+      }
+      const linkId = String(body.linkId ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(linkId)) return json({ error: "รหัสลิงก์ไม่ถูกต้อง" }, 400);
+      const { data, error } = await admin
+        .from("project_invite_links")
+        .update({ status: "revoked", revoked_at: new Date().toISOString() })
+        .eq("id", linkId)
+        .eq("project_id", projectId)
+        .eq("status", "active")
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!data) return json({ error: "ไม่พบลิงก์ที่ยังใช้งานได้" }, 404);
+      return json({ ok: true });
     }
 
     if (action === "invite") {
