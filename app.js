@@ -71,6 +71,17 @@ async function enableBrowserNotifications(){
   showNotice('เปิด Push ไม่สำเร็จ: '+reason);return false;
  }
 }
+async function restoreGrantedPushSubscription(){
+ if(!authUser||!('Notification' in window)||Notification.permission!=='granted'||!('serviceWorker' in navigator)||!('PushManager' in window))return false;
+ try{
+  await navigator.serviceWorker.register('/sw.js',{scope:'/'});
+  notificationRegistration=await navigator.serviceWorker.ready;
+  const subscription=await notificationRegistration.pushManager.getSubscription();
+  if(!subscription)return false;
+  await callTaskspaceNotifications({action:'subscribe',subscription:subscription.toJSON()});
+  return true;
+ }catch(error){console.warn('Existing Push subscription could not be restored:',error);return false;}
+}
 async function sendPushTestNotification(){try{const result=await callTaskspaceNotifications({action:'send_test'});showNotice('ส่ง Push ทดสอบแล้ว — ส่งสำเร็จ '+(result.sent||0)+' อุปกรณ์');}catch(error){showNotice('ทดสอบ Push ไม่สำเร็จ: '+error.message);}}
 async function refreshPushDeviceStatus(){const status=document.getElementById('pushDeviceStatus');if(!status)return;if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){status.textContent='เบราว์เซอร์นี้ไม่รองรับ Web Push';return;}if(Notification.permission!=='granted'){status.textContent='ยังไม่ได้อนุญาตการแจ้งเตือนบนอุปกรณ์นี้';return;}try{const registration=await navigator.serviceWorker.getRegistration('/');const subscription=await registration?.pushManager?.getSubscription();const linuxHint=/Linux/i.test(navigator.userAgent)?' · ตรวจสอบ Settings > Notifications ของ Pop!_OS ว่าอนุญาตเบราว์เซอร์แล้ว':'';status.textContent=(subscription?'อุปกรณ์นี้ลงทะเบียนรับ Push แล้ว':'อุปกรณ์นี้ยังไม่ได้ลงทะเบียน Push')+linuxHint;}catch(error){status.textContent='ตรวจสอบสถานะ Push ไม่สำเร็จ: '+String(error?.message||error);}}
 function showBrowserNotification(title,body,tag='taskspace-'+title){if(!('Notification' in window)||Notification.permission!=='granted')return;const options={body,icon:'/favicon.svg',badge:'/favicon.svg',tag,renotify:false};const show=registration=>registration?.showNotification?registration.showNotification(title,options):new Notification(title,options);if(notificationRegistration){show(notificationRegistration);return;}if('serviceWorker' in navigator){navigator.serviceWorker.getRegistration('/').then(registration=>registration?show(registration):new Notification(title,options)).catch(()=>new Notification(title,options));return;}new Notification(title,options);}
@@ -325,7 +336,7 @@ function startTaskRealtime(){
   .on('postgres_changes',{event:'*',schema:'public',table:'task_notification_preferences',filter:'user_id=eq.'+authUser.id},()=>syncTaskNotificationPreferences({uploadLegacy:false}).then(()=>{if(!document.querySelector('.modal-backdrop.open')){if(document.body.dataset.page==='project')renderProject();else if(document.body.dataset.page==='home')renderHome();}}).catch(error=>console.warn('Notification preference sync failed:',error)))
   .on('postgres_changes',{event:'INSERT',schema:'public',table:'app_notifications',filter:'user_id=eq.'+authUser.id},payload=>handleRealtimeAppNotification(payload.new))
   .subscribe(status=>{if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){console.warn('Taskspace Realtime status:',status);refreshTasksFromRealtime();}if(status==='SUBSCRIBED')console.info('Taskspace Realtime connected');});
- if(taskSyncFallback)clearInterval(taskSyncFallback);taskSyncFallback=setInterval(()=>{if(document.visibilityState==='visible')refreshTasksFromRealtime();},20000);
+ if(taskSyncFallback)clearInterval(taskSyncFallback);taskSyncFallback=setInterval(()=>{if(document.visibilityState==='visible'&&navigator.onLine)refreshTasksFromRealtime();},60000);
 }
 function refreshTasksFromRealtime(){if(taskRealtimeTimer)clearTimeout(taskRealtimeTimer);taskRealtimeTimer=setTimeout(async()=>{if(taskRealtimeBusy){taskRealtimeQueued=true;return;}taskRealtimeBusy=true;try{await syncTasksWithSupabase({uploadLocal:false});await syncTaskNotificationPreferences({uploadLegacy:false});if(!document.querySelector('.modal-backdrop.open')){if(document.body.dataset.page==='project')renderProject();else if(document.body.dataset.page==='home')renderHome();else if(document.body.dataset.page==='notifications')renderNotifications();}}catch(error){console.error('Taskspace realtime sync failed:',error);}finally{taskRealtimeBusy=false;if(taskRealtimeQueued){taskRealtimeQueued=false;refreshTasksFromRealtime();}}},250);}
 window.addEventListener('focus',()=>{if(authUser)refreshTasksFromRealtime();});
@@ -781,6 +792,7 @@ function migrateLegacyLocalData(userId){
  localStorage.setItem('ts_legacy_migrated','true');
 }
 async function bootTaskspace(){
+ if(!window.taskspaceSupabase){showNotice('โหลดระบบฐานข้อมูลไม่สำเร็จ กรุณารีเฟรชหน้าอีกครั้ง');return;}
  const page=document.body.dataset.page,authPages=['login','signin','forgot'];
  const isRecovery=page==='forgot'&&new URLSearchParams(location.hash.slice(1)).get('type')==='recovery';
  const entryParams=new URLSearchParams(location.search);
@@ -803,8 +815,17 @@ async function bootTaskspace(){
  }
  if(authPages.includes(page)&&!isRecovery){location.replace('index.html');return;}
  if(isRecovery){renderAuth('forgot');return;}
- const {data:profileRow,error:profileError}=await taskspaceSupabase.from('profiles').select('display_name,avatar_url').eq('id',authUser.id).maybeSingle();
- if(profileError){showNotice('โหลดโปรไฟล์ไม่สำเร็จ: '+profileError.message);return;}
+ let profileResult=null,profileError=null;
+ for(let attempt=0;attempt<3;attempt++){
+  const result=await taskspaceSupabase.from('profiles').select('display_name,avatar_url').eq('id',authUser.id).maybeSingle();
+  profileResult=result.data;profileError=result.error;
+  if(!profileError)break;
+  const transient=!navigator.onLine||/fetch|network|timeout|temporar|503|502|504/i.test(String(profileError.message||''));
+  if(!transient||attempt===2)break;
+  await new Promise(resolve=>setTimeout(resolve,400*(attempt+1)));
+ }
+ if(profileError){showNotice('โหลดข้อมูลจากฐานข้อมูลไม่สำเร็จ: '+profileError.message+' — ตรวจสอบอินเทอร์เน็ตและสถานะ Supabase แล้วลองใหม่');return;}
+ const profileRow=profileResult;
  profile={name:profileRow?.display_name||authUser.user_metadata?.display_name||authUser.email?.split('@')[0]||'ผู้ใช้งาน',email:authUser.email||'',photo:profileRow?.avatar_url||authUser.user_metadata?.avatar_url||profile.photo||''};try{await syncProjectsWithSupabase();}catch(syncError){console.error('Taskspace project sync failed:',syncError);showNotice('ซิงก์โปรเจกต์กับ Supabase ไม่สำเร็จ ข้อมูลในเครื่องยังอยู่: '+syncError.message);}
  const inviteParams=new URLSearchParams(location.search);
  const inviteToken=inviteParams.get('invite')||sessionStorage.getItem('ts_pending_project_invite');
@@ -823,13 +844,14 @@ async function bootTaskspace(){
    showNotice('รับคำเชิญแล้ว แต่ไม่พบโปรเจกต์ในรายการ กรุณารีเฟรชหน้า');
   }catch(inviteError){showNotice('รับคำเชิญไม่สำเร็จ: '+inviteError.message);}
  }
- for(const project of projects.filter(item=>!item.deletedAt&&item.supabaseId)){
+ await Promise.all(projects.filter(item=>!item.deletedAt&&item.supabaseId).map(async project=>{
   try{await syncProjectMembers(project,project.id);}
   catch(memberError){console.error('Taskspace member sync failed:',memberError);}
- }
+ }));
  try{await syncTasksWithSupabase();await syncTaskNotificationPreferences();await syncAppNotifications();}
  catch(taskSyncError){console.error('Taskspace task sync failed:',taskSyncError);showNotice('ซิงก์งานกับเซิร์ฟเวอร์ไม่สำเร็จ: '+taskSyncError.message);}
  startTaskRealtime();
+ await restoreGrantedPushSubscription();
  await refreshPendingProjectInvites(true);
  save();
  if(page==='home')renderHome();
@@ -840,4 +862,10 @@ async function bootTaskspace(){
  setInterval(refreshPendingProjectInvites,60000);
 }
 applyTheme();
-bootTaskspace();
+bootTaskspace().catch(error=>{
+ console.error('Taskspace startup failed:',error);
+ const message=String(error?.message||error||'ไม่ทราบสาเหตุ');
+ showNotice(/fetch|network|timeout|503|502|504|offline/i.test(message)
+  ?'เชื่อมต่อฐานข้อมูลไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตแล้วลองรีเฟรชอีกครั้ง: '+message
+  :'เริ่มต้น Taskspace ไม่สำเร็จ: '+message);
+});
