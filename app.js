@@ -7,6 +7,20 @@ const read = (key, fallback) => { try { const scoped=localStorage.getItem(scoped
 const write = (key, value) => localStorage.setItem(scopedStorageKey(key), JSON.stringify(value));
 let authUser=null;
 const {todayISO,dateISO,formatDate,parseDisplayDate,validClock,shiftDate}=window.TaskspaceDate;
+
+// Capture reminder-button clicks at document level. This survives rerenders and
+// other handlers that stop bubbling before the project root receives the event.
+document.addEventListener('click',event=>{
+ const button=event.target.closest?.('#addProjectReminder, #addDayReminder');
+ if(!button)return;
+ event.preventDefault();
+ event.stopImmediatePropagation();
+ const projectId=Number(new URLSearchParams(location.search).get('id'));
+ const project=projects.find(item=>Number(item.id)===projectId&&!item.deletedAt);
+ if(!project?.supabaseId){showNotice('โปรเจกต์นี้ยังไม่พร้อมสร้างการแจ้งเตือน');return;}
+ calendarSelectedDate=button.id==='addDayReminder'?selectedDay:todayISO();
+ openCalendarReminderEditor(null,projectId);
+},true);
 document.addEventListener('input',event=>{const input=event.target;if(input.matches('[data-date-entry]')){const d=input.value.replace(/\D/g,'').slice(0,6);input.value=d.length>4?d.slice(0,2)+'/'+d.slice(2,4)+'/'+d.slice(4):d.length>2?d.slice(0,2)+'/'+d.slice(2):d;}else if(input.matches('[data-clock-entry]')){const t=input.value.replace(/\D/g,'').slice(0,4);input.value=t.length>2?t.slice(0,2)+':'+t.slice(2):t;}});
 const demoProjectDefinitions=[
  {name:'Website redesign',desc:'ออกแบบและพัฒนาเว็บไซต์จัดการงาน'},
@@ -771,9 +785,6 @@ function showDayTasks(date){
  });
 }
   $('#closeDay').onclick=()=>closeModalStep('dayModal',false);
- // Bind reminder actions directly so they do not depend on delegated bubbling through #app.
- $('#addProjectReminder').onclick=event=>{event.preventDefault();if(!project.supabaseId){showNotice('โปรเจกต์นี้ยังไม่พร้อมสร้างการแจ้งเตือน');return;}calendarSelectedDate=todayISO();openCalendarReminderEditor(null,id);};
- $('#addDayReminder').onclick=event=>{event.preventDefault();if(!project.supabaseId){showNotice('โปรเจกต์นี้ยังไม่พร้อมสร้างการแจ้งเตือน');return;}calendarSelectedDate=selectedDay;openCalendarReminderEditor(null,id);};
  // Delegate calendar and create-task clicks from the stable app root.
  $('#app').onclick=event=>{
   const createButton=event.target.closest?.('#newTask');
