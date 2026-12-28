@@ -1,0 +1,305 @@
+/* Taskspace Minimal visual layer — additive overrides; legacy component hooks remain intact. */
+:root{
+ --minimal-bg:#f7f8fa;--minimal-surface:#fff;--minimal-surface-soft:#f2f4f7;
+ --minimal-text:#182230;--minimal-muted:#667085;--minimal-border:#e4e7ec;
+ --minimal-accent:#315efb;--minimal-accent-soft:#eef2ff;--minimal-shadow:0 8px 28px rgba(16,24,40,.06);
+ --radius:14px;
+}
+:root[data-theme="dark"]{
+ --minimal-bg:#101318;--minimal-surface:#181d25;--minimal-surface-soft:#202733;
+ --minimal-text:#edf1f7;--minimal-muted:#a0aaba;--minimal-border:#2b3442;
+ --minimal-accent:#8aa6ff;--minimal-accent-soft:#222f4f;--minimal-shadow:0 10px 32px rgba(0,0,0,.22);
+}
+html,body{background:var(--minimal-bg);color:var(--minimal-text)}
+body{font-family:Inter,"IBM Plex Sans Thai",system-ui,sans-serif;line-height:1.55;letter-spacing:0}
+a{color:inherit}
+.navbar{min-height:64px;height:auto;padding:10px clamp(16px,4vw,56px);gap:18px;background:var(--minimal-surface);border-color:var(--minimal-border);box-shadow:0 1px 0 rgba(16,24,40,.02)}
+.brand{font-size:18px;letter-spacing:-.35px}
+.navlinks{gap:4px}
+.navlinks a{padding:8px 12px;border-radius:10px;color:var(--minimal-muted);font-weight:500}
+.navlinks a.active,.navlinks a:hover{background:var(--minimal-accent-soft);color:var(--minimal-accent)}
+.layout{max-width:1440px;gap:24px;padding:28px clamp(16px,4vw,56px)}
+.page-head{margin-bottom:20px}
+.page-head h1,.main h1{letter-spacing:-.5px;font-weight:650}
+.side{border-color:var(--minimal-border)}
+.card,.panel,.dashboard-panel,.task-card,.project-card,.stat-card,.calendar-wrap,.members-panel{
+ border-color:var(--minimal-border)!important;border-radius:var(--radius)!important;box-shadow:var(--minimal-shadow);
+}
+button,.btn{border-radius:10px;transition:background .15s ease,border-color .15s ease,transform .15s ease}
+.btn-primary,button.primary{box-shadow:none}
+input,select,textarea{border-radius:10px!important;border-color:var(--minimal-border)!important;background:var(--minimal-surface)!important;color:var(--minimal-text)!important}
+input:focus,select:focus,textarea:focus{outline:3px solid color-mix(in srgb,var(--minimal-accent) 18%,transparent);border-color:var(--minimal-accent)!important}
+.modal-backdrop{backdrop-filter:blur(5px)}
+.modal,.modal-card,.dialog{border:1px solid var(--minimal-border);border-radius:18px;box-shadow:0 24px 80px rgba(0,0,0,.2)}
+.dropdown{background:var(--minimal-surface);border-color:var(--minimal-border);border-radius:12px;box-shadow:var(--minimal-shadow)}
+.dropdown a,.dropdown button{background:transparent;color:var(--minimal-text)}
+.dropdown a:hover,.dropdown button:hover{background:var(--minimal-surface-soft)}
+.avatar{background:var(--minimal-accent-soft);color:var(--minimal-accent)}
+.nav-notifications:hover,.nav-notifications.active{background:var(--minimal-accent-soft);color:var(--minimal-accent)}
+@media(max-width:760px){
+ .layout{grid-template-columns:minmax(0,1fr);padding-top:18px}
+ .side{border-left:0;padding-left:0}
+ .navbar{gap:8px 12px}
+}
+@media(prefers-reduced-motion:reduce){
+ *,*::before,*::after{scroll-behavior:auto!important;transition:none!important;animation-duration:.01ms!important;animation-iteration-count:1!important}
+}
+.member-role-select{max-width:150px;min-width:112px;padding:6px 28px 6px 10px;font:inherit;font-size:12px;font-weight:600;border:1px solid var(--minimal-border);border-radius:999px;cursor:pointer}
+.member-role-select:disabled{opacity:.6;cursor:wait}
+
+/* Minimal project title edit affordance */
+.project-title-edit{display:inline-flex;align-items:center;gap:8px;cursor:pointer}
+.project-title-pencil{appearance:none;border:0!important;background:transparent!important;box-shadow:none!important;padding:2px 4px!important;color:inherit;opacity:.55;line-height:1;font:inherit;font-size:.72em}
+.project-title-pencil:hover,.project-title-pencil:focus-visible{opacity:1;background:transparent!important;outline:1px solid currentColor;outline-offset:2px}
+
+
+/* Align the per-task notification mute checkbox with its label. */
+.inline-check{
+ display:flex!important;align-items:center!important;justify-content:flex-start;
+ gap:10px;width:fit-content;max-width:100%;margin:8px 0 0;
+ line-height:1.45;cursor:pointer;
+}
+.inline-check input[type="checkbox"]{
+ appearance:auto!important;-webkit-appearance:checkbox!important;
+ display:inline-block!important;flex:0 0 16px;
+ width:16px!important;height:16px!important;min-width:16px;
+ margin:0!important;padding:0!important;
+ vertical-align:middle;accent-color:var(--minimal-accent);
+}
+
+/* Multi-manager task selector */
+#taskManagerChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;}
+#taskManagerHelp{display:block;margin-top:6px;color:var(--minimal-muted);font-size:12px;line-height:1.5}
+
+/* Calendar reminders */
+.calendar-reminders-panel{margin:22px 0 30px;padding:22px;border:1px solid var(--minimal-border);border-radius:18px;background:var(--minimal-surface)}
+.calendar-reminders-heading,.calendar-reminder-toolbar,.calendar-reminder-day-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.calendar-reminders-heading h2,.notifications-history h2{margin:4px 0;font-size:1.25rem}
+.calendar-reminder-toolbar{justify-content:center;margin:20px 0 14px}
+.calendar-reminder-toolbar strong{min-width:180px;text-align:center;text-transform:capitalize}
+.calendar-reminder-calendar{border:1px solid var(--minimal-border);border-radius:12px;overflow:hidden}
+.calendar-reminder-weekdays,.calendar-reminder-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.calendar-reminder-weekdays span{padding:10px 4px;text-align:center;color:var(--minimal-muted);font-size:.8rem;background:var(--minimal-surface-soft)}
+.calendar-reminder-day{min-height:70px;padding:8px 5px;border:0;border-top:1px solid var(--minimal-border);border-right:1px solid var(--minimal-border);background:transparent;color:var(--minimal-text);display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer}
+.calendar-reminder-day:nth-child(7n){border-right:0}
+.calendar-reminder-day.other{opacity:.42}
+.calendar-reminder-day.selected{background:color-mix(in srgb,var(--minimal-accent) 13%,transparent);box-shadow:inset 0 0 0 1px var(--minimal-accent)}
+.calendar-reminder-day.today>span{font-weight:800;color:var(--minimal-accent)}
+.calendar-reminder-day small{font-size:.68rem;color:var(--minimal-accent);white-space:nowrap}
+.calendar-reminder-day-heading{margin:20px 0 10px}
+.calendar-reminder-day-heading h3{margin:0;font-size:1rem}
+.calendar-reminder-day-heading span,.calendar-reminder-copy small,.theme-help{color:var(--minimal-muted)}
+.calendar-reminder-row{display:flex;align-items:flex-start;gap:14px;padding:14px 0;border-top:1px solid var(--minimal-border)}
+.calendar-reminder-time{font-variant-numeric:tabular-nums;font-weight:700;min-width:54px}
+.calendar-reminder-copy{min-width:0;flex:1}
+.calendar-reminder-copy p{margin:5px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.calendar-reminder-copy small{display:block;font-size:.78rem;margin-top:5px}
+.calendar-reminder-actions{display:flex;gap:10px;align-items:center}
+.notifications-history{margin-top:28px}
+.notifications-history>.notification-list{margin-top:12px}
+.calendar-reminder-modal{max-width:560px}
+.calendar-reminder-modal .field{margin:13px 0}
+.calendar-reminder-recipient-field>label{display:block;font-weight:600;margin-bottom:8px}
+.calendar-recipient-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px;border:1px solid var(--minimal-border);border-radius:10px;max-height:170px;overflow:auto}
+.calendar-recipient-option{display:flex;align-items:center;gap:8px;min-width:0;font-size:.9rem}
+.calendar-recipient-option input{width:auto;flex:0 0 auto}
+.calendar-reminder-datetime{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.calendar-reminder-modal .theme-help{font-size:.8rem;margin:8px 0}
+@media(max-width:640px){
+ .calendar-reminders-panel{padding:14px;margin:16px 0 24px}
+ .calendar-reminders-heading{align-items:flex-start;flex-direction:column}
+ .calendar-reminders-heading>.btn{width:100%}
+ .calendar-reminder-day{min-height:58px;padding:6px 2px;font-size:.85rem}
+ .calendar-reminder-day small{font-size:.58rem}
+ .calendar-reminder-row{gap:8px;flex-wrap:wrap}
+ .calendar-reminder-actions{width:100%;padding-left:62px}
+ .calendar-recipient-list{grid-template-columns:1fr}
+}
+
+
+/* Project calendar: align its visual language with the reminder calendar. */
+.calendar{border:1px solid var(--minimal-border);border-radius:12px;overflow:hidden;background:var(--minimal-surface)}
+.weekdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--minimal-surface-soft)}
+.weekdays div{padding:10px 4px;text-align:center;color:var(--minimal-muted);font-size:.8rem;background:var(--minimal-surface-soft);border-bottom:1px solid var(--minimal-border)}
+.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.day{min-height:106px;padding:8px;border-right:1px solid var(--minimal-border);border-bottom:1px solid var(--minimal-border);background:transparent;color:var(--minimal-text);cursor:pointer;min-width:0}
+.day:nth-child(7n){border-right:0}
+.day:hover{background:var(--minimal-surface-soft)}
+.day.other{background:transparent;color:var(--minimal-muted);opacity:.48}
+.day.today .day-num{background:var(--minimal-accent);color:#fff}
+.day-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.day-num{width:25px;height:25px;border-radius:50%;display:grid;place-items:center;font-size:.78rem;margin:0 2px 5px 0}
+.day-count,.day-reminder-count{font-size:.64rem;color:var(--minimal-muted);white-space:nowrap}
+.day-reminder-count{color:var(--minimal-accent)}
+.day-events{display:flex;flex-direction:column;gap:3px;min-width:0}
+.project-reminder-event{display:block;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;border:0;border-radius:5px;padding:3px 5px;background:color-mix(in srgb,var(--minimal-accent) 13%,transparent);color:var(--minimal-accent);font-size:.68rem;cursor:pointer}
+.project-reminder-event:hover{background:color-mix(in srgb,var(--minimal-accent) 21%,transparent)}
+.event-segment{border-radius:5px;padding:3px 5px;margin:0;font-size:.68rem;min-width:0}
+@media(max-width:640px){
+ .day{min-height:78px;padding:5px 3px}
+ .day-num{width:22px;height:22px;font-size:.72rem}
+ .day-count,.day-reminder-count{font-size:.55rem}
+ .project-reminder-event{font-size:.56rem;padding:3px 2px}
+ .weekdays div{font-size:.68rem;padding:8px 2px}
+}
+
+
+/* Keep the project header readable in half-width desktop windows. */
+@media (max-width:1100px){
+ .project-page-head{
+  grid-template-columns:minmax(0,1fr);
+  align-items:start;
+  justify-items:stretch;
+  gap:12px;
+ }
+ .project-page-head .back-home{justify-self:start;width:max-content;max-width:100%}
+ .project-heading{width:100%;min-width:0}
+ .project-heading .page-title{font-size:clamp(1.35rem,3vw,1.9rem);line-height:1.3;overflow-wrap:anywhere}
+ .project-actions{
+  width:100%;
+  justify-content:flex-start;
+  align-items:stretch;
+  gap:8px;
+ }
+ .project-actions .btn{min-width:0;white-space:normal;line-height:1.35;padding:9px 12px}
+ .calendar-toolbar{flex-wrap:wrap;gap:8px}
+ .calendar-toolbar .month-label{min-width:0;flex:1;text-align:center}
+}
+@media (min-width:761px) and (max-width:1100px){
+ .layout{grid-template-columns:minmax(0,1fr) minmax(220px,28%);gap:16px}
+ .main{min-width:0}
+}
+@media (max-width:900px){
+ .day{min-height:88px;padding:6px 4px}
+ .day-head{gap:3px;flex-wrap:wrap}
+ .day-count,.day-reminder-count{font-size:.58rem}
+ .project-reminder-event,.event-segment{font-size:.62rem;padding:3px 4px}
+}
+
+/* Combined task and reminder agenda shown after selecting a project-calendar day. */
+.day-agenda{display:grid;gap:18px;max-height:min(65vh,680px);overflow:auto;padding-right:3px}
+.day-agenda-section{display:grid;gap:10px;min-width:0}
+.day-agenda-section>h3{display:flex;align-items:center;gap:8px;margin:0;padding-bottom:8px;border-bottom:1px solid var(--minimal-border);font-size:1rem}
+.day-agenda-section>h3 span{font-size:.78rem;color:var(--minimal-muted);font-weight:500}
+.day-reminder-card{display:flex;align-items:flex-start;gap:12px;padding:12px;border:1px solid var(--minimal-border);border-radius:10px;background:var(--minimal-surface-soft);min-width:0}
+.day-reminder-time{font-weight:700;font-variant-numeric:tabular-nums;min-width:48px}
+.day-reminder-content{flex:1;min-width:0;overflow-wrap:anywhere}
+.day-reminder-content p{margin:4px 0;white-space:pre-wrap}
+.day-reminder-content small,.day-reminder-readonly{color:var(--minimal-muted);font-size:.78rem}
+.day-reminder-card .btn{flex:0 0 auto}
+@media(max-width:560px){
+ .day-reminder-card{gap:8px;flex-wrap:wrap}
+ .day-reminder-content{flex:1 1 calc(100% - 60px)}
+ .day-reminder-card .btn{margin-left:56px}
+}
+
+
+/* Equal-height project calendar cells and annual workload overview. */
+ .calendar-grid{grid-template-rows:repeat(6,minmax(112px,1fr));}
+.day{height:100%;min-height:0;overflow:hidden;display:flex;flex-direction:column;}
+.day-events{flex:1;min-height:0;overflow:hidden;}
+.calendar-year-overview{padding:18px;border:1px solid var(--minimal-border);border-radius:16px;background:var(--minimal-surface);}
+.calendar-year-summary{display:flex;align-items:baseline;gap:12px;margin-bottom:18px;}
+.calendar-year-summary strong{font-size:1.5rem;letter-spacing:-.5px;}
+.calendar-year-summary span,.calendar-year-note{color:var(--minimal-muted);font-size:.82rem;}
+.calendar-year-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
+.calendar-year-month{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;min-height:112px;padding:14px;border:1px solid var(--minimal-border);border-radius:12px;background:var(--minimal-surface-soft);color:var(--minimal-text);text-align:left;overflow:hidden;}
+.calendar-year-month:hover,.calendar-year-month.active{border-color:var(--minimal-accent);background:var(--minimal-accent-soft);}
+.calendar-year-month>span{font-size:.85rem;color:var(--minimal-muted);}
+.calendar-year-month>strong{font-size:1.65rem;line-height:1.2;font-variant-numeric:tabular-nums;}
+.calendar-year-month>small{font-size:.72rem;color:var(--minimal-muted);}
+.calendar-year-month>i{position:absolute;left:0;bottom:0;width:var(--month-load);height:4px;background:var(--minimal-accent);border-radius:0 4px 4px 0;}
+.calendar-year-note{margin:14px 0 0;}
+.notification-dismiss{color:var(--minimal-muted)!important;white-space:nowrap;}
+.notification-dismiss:hover{color:var(--minimal-text)!important;}
+@media(max-width:760px){.calendar-grid{grid-template-rows:repeat(6,minmax(86px,1fr));}.day{min-height:0;}.calendar-year-grid{grid-template-columns:repeat(3,minmax(0,1fr));}.calendar-year-month{min-height:98px;padding:10px;}}
+@media(max-width:420px){.calendar-year-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.calendar-year-summary{align-items:flex-start;flex-direction:column;gap:2px;}}
+
+
+/* Per-user reminder dismissal controls in project calendars. */
+.calendar-reminder-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;}
+.reminder-dismiss{color:var(--minimal-muted)!important;border:1px solid var(--minimal-border)!important;border-radius:7px;padding:6px 9px!important;background:var(--minimal-surface-soft)!important;white-space:nowrap;}
+.reminder-dismiss:hover{color:var(--minimal-text)!important;background:var(--minimal-surface)!important;}
+.day-reminder-actions{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto;}
+.day-reminder-actions .btn{margin:0!important;}
+@media(max-width:560px){.day-reminder-actions{width:100%;margin-left:56px;flex-direction:row;justify-content:flex-start;align-items:center;}.calendar-reminder-actions{width:100%;justify-content:flex-start;padding-left:62px;}}
+
+
+/* Destructive actions are visually distinct; close controls remain neutral. */
+.delete-action,button.delete-action,.text-button.delete-action,.task-delete-link.delete-action{background:#c62836!important;color:#fff!important;border:1px solid #a91f2b!important;border-radius:8px;padding:7px 12px!important;font-weight:650;text-decoration:none!important;}
+.delete-action:hover{background:#a91f2b!important;color:#fff!important;}
+.delete-action:focus-visible{outline:3px solid color-mix(in srgb,#c62836 35%,transparent);outline-offset:3px;}
+button.mini-icon.delete-action{width:32px;height:32px;min-height:32px;padding:0!important;border-radius:8px;}
+.icon-close{color:#586273!important;background:transparent!important;border:0!important;}
+.task-danger-zone{margin-top:30px!important;padding-top:22px!important;gap:12px;}
+.task-danger-zone .task-delete-link{min-width:150px;min-height:40px;}
+.project-bottom-actions{margin-top:32px!important;padding-top:22px!important;}
+.member-remove{background:#c62836!important;color:#fff!important;border:1px solid #a91f2b!important;border-radius:7px;padding:6px 10px!important;}
+.member-remove:hover{background:#a91f2b!important;color:#fff!important;}
+
+/* Keep project controls aligned with the title; the back link sits on its own row. */
+.project-page-head{display:grid!important;grid-template-columns:minmax(0,1fr) auto;grid-template-areas:"heading actions" "back back";align-items:center!important;gap:12px 18px!important;}
+.project-page-head .project-heading{grid-area:heading;min-width:0;}
+.project-page-head .project-actions{grid-area:actions;justify-content:flex-end;flex-wrap:nowrap;gap:8px;}
+.project-page-head .back-home{grid-area:back;justify-self:start;}
+@media(max-width:760px){.project-page-head{grid-template-columns:minmax(0,1fr) auto;gap:10px!important;}.project-page-head .project-heading{align-self:center;}.project-page-head .project-heading .page-title{font-size:clamp(1.15rem,4vw,1.55rem);}.project-page-head .project-actions{flex-wrap:wrap;max-width:48vw;justify-content:flex-end;}.project-page-head .project-actions .btn{font-size:.78rem;padding:7px 9px!important;}}
+@media(max-width:520px){.project-page-head{grid-template-columns:minmax(0,1fr);grid-template-areas:"heading" "actions" "back";}.project-page-head .project-actions{max-width:none;justify-content:flex-start;}}
+
+/* A task-row X is a quiet icon control, not a red destructive button. */
+.task-side-item .task-row-remove,.task-side-item button.task-row-remove{background:transparent!important;color:var(--minimal-muted)!important;border:0!important;box-shadow:none!important;border-radius:6px!important;padding:0!important;width:28px!important;height:28px!important;min-height:28px!important;font-size:20px!important;font-weight:500!important;}
+.task-side-item .task-row-remove:hover{background:var(--minimal-surface-soft)!important;color:var(--minimal-text)!important;}
+.task-side-item .task-row-remove:focus-visible{outline:2px solid var(--minimal-border)!important;outline-offset:2px;}
+.reminder-edit-actions{display:flex;align-items:center;justify-content:flex-end;gap:18px!important;margin-top:26px!important;padding-top:18px!important;border-top:1px solid var(--minimal-border);}
+.reminder-edit-actions .reminder-dismiss{background:#e5e7eb!important;color:#4b5563!important;border:1px solid #d1d5db!important;border-radius:8px;padding:8px 12px!important;}
+.reminder-edit-actions .reminder-dismiss:hover{background:#d1d5db!important;color:#374151!important;}
+.reminder-edit-actions .reminder-dismiss:disabled{opacity:.75;cursor:default;}
+
+/* Dismissed reminders stay visible in the day agenda, below active reminders. */
+.day-reminder-card.is-dismissed{background:var(--minimal-surface)!important;border-color:var(--minimal-border)!important;color:var(--minimal-muted)!important;opacity:.68;filter:grayscale(1);}
+.day-reminder-card.is-dismissed .day-reminder-content b,.day-reminder-card.is-dismissed .day-reminder-time{color:var(--minimal-muted)!important;}
+.day-reminder-card.is-dismissed .day-reminder-actions .btn{color:var(--minimal-muted)!important;border-color:var(--minimal-border)!important;background:var(--minimal-surface-soft)!important;}
+.day-reminder-dismissed-label{margin:10px 0 0;padding-top:12px;border-top:1px dashed var(--minimal-border);color:var(--minimal-muted);font-size:.8rem;font-weight:600;}
+
+
+/* Final calendar sizing override: fill the content column and keep all day cells square. */
+.calendar{width:100%;max-width:none;margin:0;}
+.calendar-grid{
+  width:100%;
+  aspect-ratio:7 / 6;
+  grid-template-rows:repeat(6,minmax(0,1fr))!important;
+}
+.calendar-grid .day{min-width:0;min-height:0;height:100%;}
+
+
+/* Calendar reminder bars use the same selected color as task bars. */
+.calendar-grid .project-reminder-event{
+  background:color-mix(in srgb,var(--reminder-color,#2878e5) 16%,transparent);
+  color:var(--reminder-color,#2878e5);
+  border-left:3px solid var(--reminder-color,#2878e5);
+}
+.calendar-grid .project-reminder-event:hover{
+  background:color-mix(in srgb,var(--reminder-color,#2878e5) 25%,transparent);
+}
+.calendar-reminder-color-field .recent-color-row{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:12px}
+.calendar-reminder-color-field .recent-color-row b{margin-right:4px}
+.calendar-reminder-color-field .standard-color-grid{display:grid;grid-template-columns:repeat(8,28px);gap:9px}
+.calendar-reminder-color-field .color-swatch{width:26px;height:26px;border-radius:50%;background:var(--swatch);border:2px solid #fff;outline:1px solid #b9c2ce;padding:0;cursor:pointer}
+.calendar-reminder-color-field .color-swatch.selected{outline:3px solid #1766cf}
+.calendar-reminder-color-field .color-wheel-field{margin-top:12px;margin-bottom:0}
+.calendar-reminder-color-field .color-wheel-field input{width:58px;height:38px;padding:3px}
+@media(max-width:650px){
+  .calendar-reminder-color-field .standard-color-grid{grid-template-columns:repeat(8,24px);gap:7px}
+  .calendar-reminder-color-field .color-swatch{width:23px;height:23px}
+}
+
+
+/* Shared modal geometry: consistent width, content-driven height. */
+.modal-backdrop > .modal:not(.celebration-modal):not(.app-confirm-modal){
+ width:min(650px,calc(100vw - 36px));
+ max-width:650px;
+ height:auto;
+ max-height:90vh;
+ max-height:90dvh;
+ box-sizing:border-box;
+ overflow-y:auto;
+}
