@@ -480,7 +480,14 @@ function ensureOwner(id){
 }
 function isProjectManager(id){const project=projects.find(p=>Number(p.id)===Number(id));return Boolean(project&&authUser?.id&&String(project.createdBy||'')===String(authUser.id))||projectMembersFor(id).some(m=>String(m.email||'').toLowerCase()===currentEmail()&&['owner','admin'].includes(m.role));}
 function isTaskManager(t){const managers=Array.isArray(t?.taskManagers)&&t.taskManagers.length?t.taskManagers:[t?.taskManager||''];return isProjectManager(t.projectId)||managers.some(email=>String(email||'').toLowerCase()===currentEmail());}
-function canSeeTask(t){return projectMembersFor(t.projectId).some(m=>String(m.email||'').toLowerCase()===currentEmail());}
+function canSeeTask(t){
+ const project=projects.find(item=>Number(item.id)===Number(t?.projectId));
+ if(authUser?.id&&String(project?.createdBy||'')===String(authUser.id))return true;
+ return projectMembersFor(t?.projectId).some(member=>{
+  const memberId=String(member.supabaseUserId||(/^[0-9a-f-]{36}$/i.test(String(member.id||''))?member.id:''));
+  return Boolean(authUser?.id&&memberId===String(authUser.id))||String(member.email||'').trim().toLowerCase()===currentEmail();
+ });
+}
 function canEditTask(t){return isTaskManager(t);}
 function canUpdateProgress(t){return Boolean(t&&isTaskManager(t));}
 function canSubmitTask(t){if(!t||!canUpdateProgress(t)||statusFor(t)==='done')return false;const people=t.assignees?.length?t.assignees:[currentEmail()];return people.some(email=>Number(t.progressByUser?.[email]??0)<100);}
