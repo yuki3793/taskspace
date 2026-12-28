@@ -78,7 +78,7 @@ async function sendPendingDeliveries(newNotifications: any[] = []) {
     for (const notification of newNotifications) {
       const matching = (subscriptions || []).filter((sub) => sub.user_id === notification.user_id);
       if (!matching.length) {
-        await admin.from("app_notifications").update({ push_sent_at: new Date().toISOString() }).eq("id", notification.id);
+        await admin.from("notifications").update({ push_sent_at: new Date().toISOString() }).eq("id", notification.id);
         continue;
       }
       for (const sub of matching) deliveryRows.push({ notification_id: notification.id, subscription_id: sub.id });
@@ -102,7 +102,7 @@ async function sendPendingDeliveries(newNotifications: any[] = []) {
   const notificationIds = [...new Set(pending.map((row) => row.notification_id))];
   const subscriptionIds = [...new Set(pending.map((row) => row.subscription_id))];
   const [notificationResult, subscriptionResult, vapid] = await Promise.all([
-    admin.from("app_notifications").select("id,title,body,task_id").in("id", notificationIds),
+    admin.from("notifications").select("id,title,body,task_id").in("id", notificationIds),
     admin.from("push_subscriptions").select("id,endpoint,p256dh,auth").in("id", subscriptionIds),
     getVapidKeys(),
   ]);
@@ -162,7 +162,7 @@ async function sendPendingDeliveries(newNotifications: any[] = []) {
       .eq("notification_id", id)
       .eq("status", "pending");
     if (!error && count === 0) {
-      await admin.from("app_notifications").update({ push_sent_at: new Date().toISOString() }).eq("id", id);
+      await admin.from("notifications").update({ push_sent_at: new Date().toISOString() }).eq("id", id);
     }
   }
   return { sent, pending: pending.length };
@@ -228,7 +228,7 @@ Deno.serve(async (req: Request) => {
         .select("id", { count: "exact", head: true }).eq("user_id", user.id);
       if (countError) throw countError;
       if (!count) return json({ error: "อุปกรณ์นี้ยังไม่ได้เปิดใช้งาน Push" }, 409);
-      const { data: notification, error } = await admin.from("app_notifications").insert({
+      const { data: notification, error } = await admin.from("notifications").insert({
         user_id: user.id,
         event_key: "push-test:" + crypto.randomUUID(),
         title: "Taskspace — ทดสอบ Push",
