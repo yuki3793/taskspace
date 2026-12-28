@@ -848,12 +848,12 @@ function localCalendarDateKey(value){
 async function syncCalendarReminders(){
  if(!authUser)return;
  const {data,error}=await taskspaceSupabase.from('calendar_reminders')
-  .select('id,created_by,project_id,visibility,title,details,color,remind_at,created_at,calendar_reminder_recipients(user_id,dismissed_at)')
+  .select('id,created_by,project_id,visibility,title,details,color,remind_at,created_at,calendar_reminder_recipients(user_id,dismissed_at,removed_at)')
   .is('deleted_at',null).order('remind_at',{ascending:true}).limit(300);
  if(error)throw error;
  const rows=data||[];
- calendarReminders=rows.map(row=>({...row,recipients:(row.calendar_reminder_recipients||[]).map(item=>item.user_id)}));
- dismissedCalendarReminderIds=[...new Set(rows.filter(row=>(row.calendar_reminder_recipients||[]).some(item=>item.user_id===authUser.id&&item.dismissed_at)).map(row=>String(row.id)))];
+ calendarReminders=rows.map(row=>({...row,recipients:(row.calendar_reminder_recipients||[]).filter(item=>!item.removed_at).map(item=>item.user_id)}));
+ dismissedCalendarReminderIds=[...new Set(rows.filter(row=>(row.calendar_reminder_recipients||[]).some(item=>item.user_id===authUser.id&&!item.removed_at&&item.dismissed_at)).map(row=>String(row.id)))];
  write('ts_dismissed_calendar_reminders',dismissedCalendarReminderIds);
 }
 function calendarReminderDays(){
