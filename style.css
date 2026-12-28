@@ -441,3 +441,50 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 .notification-test-card .notification-test-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0 8px}
 .notification-test-card #minuteNotificationTestStatus{margin:0}
 @media(max-width:520px){.notification-test-card .notification-test-actions{align-items:stretch;flex-direction:column}.notification-test-card .notification-test-actions .btn{width:100%}}
+
+
+/* Destructive actions: consistent red treatment and deliberate separation. */
+button.danger-text,
+button.danger-outline,
+button.task-delete-link,
+button[id^="delete"],
+button[data-delete-task],
+button[data-delete-project],
+button[data-delete-calendar-reminder],
+button[data-delete-current-calendar-reminder],
+button[data-revoke-link],
+button[data-revoke-invitation]{
+  color:#fff!important;
+  background:#c62828!important;
+  border:1px solid #b71c1c!important;
+  border-radius:8px;
+  font-weight:650;
+  text-decoration:none;
+  padding:8px 12px;
+  min-height:36px;
+}
+button.danger-text:hover,
+button.danger-outline:hover,
+button.task-delete-link:hover,
+button[id^="delete"]:hover,
+button[data-delete-task]:hover,
+button[data-delete-project]:hover,
+button[data-delete-calendar-reminder]:hover,
+button[data-delete-current-calendar-reminder]:hover,
+button[data-revoke-link]:hover,
+button[data-revoke-invitation]:hover{background:#a91f1f!important;border-color:#8f1919!important;}
+button.danger-text:focus-visible,
+button.danger-outline:focus-visible,
+button.task-delete-link:focus-visible,
+button[id^="delete"]:focus-visible,
+button[data-delete-task]:focus-visible,
+button[data-delete-project]:focus-visible,
+button[data-delete-calendar-reminder]:focus-visible,
+button[data-delete-current-calendar-reminder]:focus-visible{outline:3px solid #ef9a9a;outline-offset:3px;}
+.task-form-actions{display:flex!important;justify-content:space-between!important;align-items:center;gap:12px!important;}
+.task-form-actions #saveTaskBtn{margin-left:auto;}
+.task-danger-zone{display:flex;justify-content:flex-end;margin-top:24px;padding-top:18px;border-top:1px solid var(--line,#e5e7eb);}
+.task-danger-zone .task-delete-link{min-width:150px;}
+#deleteProject{min-width:150px;}
+button.mini-icon.danger-text{width:32px;height:32px;min-height:32px;padding:0;display:inline-grid;place-items:center;font-size:18px;}
+@media(max-width:600px){.task-danger-zone{margin-top:22px;padding-top:16px}.task-danger-zone .task-delete-link{width:100%}.task-form-actions{display:grid!important;grid-template-columns:1fr 1fr!important}.task-form-actions #saveTaskBtn{margin:0;width:100%}}
