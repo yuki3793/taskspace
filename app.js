@@ -897,7 +897,7 @@ function openCalendarReminderEditor(reminder=null,forcedProjectId=null){
 function bindCalendarReminderActions(projectLocalId=null){
  const rerender=()=>renderProject();
  $('#addCalendarReminder')?.addEventListener('click',()=>openCalendarReminderEditor(null,projectLocalId));
- $('[data-edit-calendar-reminder]').forEach(button=>button.addEventListener('click',event=>{event.stopPropagation();const reminder=calendarReminders.find(item=>item.id===button.dataset.editCalendarReminder);if(reminder)openCalendarReminderEditor(reminder,projectLocalId);}));
+ $$('[data-edit-calendar-reminder]').forEach(button=>button.addEventListener('click',event=>{event.stopPropagation();const reminder=calendarReminders.find(item=>item.id===button.dataset.editCalendarReminder);if(reminder)openCalendarReminderEditor(reminder,projectLocalId);}));
  $$('[data-delete-calendar-reminder]').forEach(button=>button.addEventListener('click',()=>{const id=button.dataset.deleteCalendarReminder;askConfirm('ต้องการลบการแจ้งเตือนนี้ใช่ไหม?',async()=>{try{const {data,error}=await taskspaceSupabase.rpc('delete_calendar_reminder',{_reminder_id:id});if(error)throw error;if(!data)throw new Error('ไม่พบรายการหรือคุณไม่มีสิทธิ์ลบ');calendarReminders=calendarReminders.filter(item=>item.id!==id);rerender();try{await syncCalendarReminders();rerender();showNotice('ลบการแจ้งเตือนแล้ว');}catch(syncError){console.error('Reminder deleted but refresh failed:',syncError);showNotice('ลบแล้ว แต่โหลดปฏิทินล่าสุดไม่สำเร็จ: '+syncError.message);}}catch(error){showNotice('ลบการแจ้งเตือนไม่สำเร็จ: '+error.message);}});}));
 }
 function renderNotifications(){
