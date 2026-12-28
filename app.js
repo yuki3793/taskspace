@@ -937,6 +937,7 @@ function openCalendarReminderEditor(reminder=null,forcedProjectId=null){
    });
    if(error)throw error;
    const savedId=String(data||fd.get('id')||'');
+   const savedColor=String(fd.get('color')||'#2878e5');recentColors=[savedColor,...recentColors.filter(c=>c!==savedColor)].slice(0,4);save();
    const optimisticReminder={...(reminder||{}),id:savedId,created_by:authUser.id,project_id:projectId,visibility:'selected',title:String(fd.get('title')).trim(),details:String(fd.get('details')||'').trim(),color:String(fd.get('color')||'#2878e5'),remind_at:remindAt,recipients:[...new Set([authUser.id,...recipientIds])]};
    calendarReminders=[...calendarReminders.filter(item=>item.id!==savedId),optimisticReminder].sort((a,b)=>new Date(a.remind_at)-new Date(b.remind_at));
    modal.classList.remove('open');
