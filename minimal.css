@@ -269,3 +269,25 @@ button.mini-icon.delete-action{width:32px;height:32px;min-height:32px;padding:0!
   grid-template-rows:repeat(6,minmax(0,1fr))!important;
 }
 .calendar-grid .day{min-width:0;min-height:0;height:100%;}
+
+
+/* Calendar reminder bars use the same selected color as task bars. */
+.calendar-grid .project-reminder-event{
+  background:color-mix(in srgb,var(--reminder-color,#2878e5) 16%,transparent);
+  color:var(--reminder-color,#2878e5);
+  border-left:3px solid var(--reminder-color,#2878e5);
+}
+.calendar-grid .project-reminder-event:hover{
+  background:color-mix(in srgb,var(--reminder-color,#2878e5) 25%,transparent);
+}
+.calendar-reminder-color-field .recent-color-row{display:flex;align-items:center;gap:8px;margin-bottom:12px;font-size:12px}
+.calendar-reminder-color-field .recent-color-row b{margin-right:4px}
+.calendar-reminder-color-field .standard-color-grid{display:grid;grid-template-columns:repeat(8,28px);gap:9px}
+.calendar-reminder-color-field .color-swatch{width:26px;height:26px;border-radius:50%;background:var(--swatch);border:2px solid #fff;outline:1px solid #b9c2ce;padding:0;cursor:pointer}
+.calendar-reminder-color-field .color-swatch.selected{outline:3px solid #1766cf}
+.calendar-reminder-color-field .color-wheel-field{margin-top:12px;margin-bottom:0}
+.calendar-reminder-color-field .color-wheel-field input{width:58px;height:38px;padding:3px}
+@media(max-width:650px){
+  .calendar-reminder-color-field .standard-color-grid{grid-template-columns:repeat(8,24px);gap:7px}
+  .calendar-reminder-color-field .color-swatch{width:23px;height:23px}
+}
