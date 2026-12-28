@@ -70,3 +70,48 @@ input:focus,select:focus,textarea:focus{outline:3px solid color-mix(in srgb,var(
 /* Multi-manager task selector */
 #taskManagerChoices{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px;}
 #taskManagerHelp{display:block;margin-top:6px;color:var(--minimal-muted);font-size:12px;line-height:1.5}
+
+/* Calendar reminders */
+.calendar-reminders-panel{margin:22px 0 30px;padding:22px;border:1px solid var(--line);border-radius:18px;background:var(--surface)}
+.calendar-reminders-heading,.calendar-reminder-toolbar,.calendar-reminder-day-heading{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.calendar-reminders-heading h2,.notifications-history h2{margin:4px 0;font-size:1.25rem}
+.calendar-reminder-toolbar{justify-content:center;margin:20px 0 14px}
+.calendar-reminder-toolbar strong{min-width:180px;text-align:center;text-transform:capitalize}
+.calendar-reminder-calendar{border:1px solid var(--line);border-radius:12px;overflow:hidden}
+.calendar-reminder-weekdays,.calendar-reminder-days{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.calendar-reminder-weekdays span{padding:10px 4px;text-align:center;color:var(--muted);font-size:.8rem;background:var(--surface-2)}
+.calendar-reminder-day{min-height:70px;padding:8px 5px;border:0;border-top:1px solid var(--line);border-right:1px solid var(--line);background:transparent;color:var(--text);display:flex;flex-direction:column;align-items:center;gap:5px;cursor:pointer}
+.calendar-reminder-day:nth-child(7n){border-right:0}
+.calendar-reminder-day.other{opacity:.42}
+.calendar-reminder-day.selected{background:color-mix(in srgb,var(--accent) 13%,transparent);box-shadow:inset 0 0 0 1px var(--accent)}
+.calendar-reminder-day.today>span{font-weight:800;color:var(--accent)}
+.calendar-reminder-day small{font-size:.68rem;color:var(--accent);white-space:nowrap}
+.calendar-reminder-day-heading{margin:20px 0 10px}
+.calendar-reminder-day-heading h3{margin:0;font-size:1rem}
+.calendar-reminder-day-heading span,.calendar-reminder-copy small,.theme-help{color:var(--muted)}
+.calendar-reminder-row{display:flex;align-items:flex-start;gap:14px;padding:14px 0;border-top:1px solid var(--line)}
+.calendar-reminder-time{font-variant-numeric:tabular-nums;font-weight:700;min-width:54px}
+.calendar-reminder-copy{min-width:0;flex:1}
+.calendar-reminder-copy p{margin:5px 0;white-space:pre-wrap;overflow-wrap:anywhere}
+.calendar-reminder-copy small{display:block;font-size:.78rem;margin-top:5px}
+.calendar-reminder-actions{display:flex;gap:10px;align-items:center}
+.notifications-history{margin-top:28px}
+.notifications-history>.notification-list{margin-top:12px}
+.calendar-reminder-modal{max-width:560px}
+.calendar-reminder-modal .field{margin:13px 0}
+.calendar-reminder-recipient-field>label{display:block;font-weight:600;margin-bottom:8px}
+.calendar-recipient-list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding:10px;border:1px solid var(--line);border-radius:10px;max-height:170px;overflow:auto}
+.calendar-recipient-option{display:flex;align-items:center;gap:8px;min-width:0;font-size:.9rem}
+.calendar-recipient-option input{width:auto;flex:0 0 auto}
+.calendar-reminder-datetime{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.calendar-reminder-modal .theme-help{font-size:.8rem;margin:8px 0}
+@media(max-width:640px){
+ .calendar-reminders-panel{padding:14px;margin:16px 0 24px}
+ .calendar-reminders-heading{align-items:flex-start;flex-direction:column}
+ .calendar-reminders-heading>.btn{width:100%}
+ .calendar-reminder-day{min-height:58px;padding:6px 2px;font-size:.85rem}
+ .calendar-reminder-day small{font-size:.58rem}
+ .calendar-reminder-row{gap:8px;flex-wrap:wrap}
+ .calendar-reminder-actions{width:100%;padding-left:62px}
+ .calendar-recipient-list{grid-template-columns:1fr}
+}
