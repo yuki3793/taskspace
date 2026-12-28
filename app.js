@@ -592,22 +592,6 @@ function projectSidePanel(id,projectTasks){
 function renderHome(){
  $('#app').innerHTML=navbar('home')+`<div class="layout"><main class="main"><div class="page-head"><div><div class="eyebrow">ภาพรวมงาน</div><h1 class="page-title">โปรเจกต์</h1><p class="sub">รวมโปรเจกต์และงานที่กำลังดำเนินการ</p></div><button class="btn primary" id="addProject">＋ สร้างโปรเจกต์</button></div><div class="project-grid">${projects.filter(p=>!p.deletedAt).map(p=>{const list=tasks.filter(t=>Number(t.projectId)===Number(p.id));const done=list.filter(t=>statusFor(t)==='done').length;const pct=list.length?Math.round(list.reduce((s,t)=>s+overallProgress(t),0)/list.length):0;return `<article class="project-card"><div class="card-top"><span class="eyebrow">PROJECT</span><button class="star ${p.favorite?'on':''}" data-fav="${p.id}">${p.favorite?'★':'☆'}</button></div><a href="project.html?id=${p.id}"><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p></a><div class="project-mini-progress"><div><span>ความคืบหน้า</span><b>${pct}%</b></div><div class="progress-track"><i style="width:${pct}%"></i></div><small>${done}/${list.length} งานเสร็จ</small></div><div class="card-foot"><span><span class="dot ${daysUntil(p.deadline)<=3?'danger':'blue'}"></span>${daysUntil(p.deadline)<0?'เลยกำหนดส่ง':daysUntil(p.deadline)<=3?'ใกล้ กำหนดส่ง':'กำหนดส่ง'} · ${formatDate(p.deadline)}</span><a href="project.html?id=${p.id}">เปิด →</a></div></article>`;}).join('')}</div></main>${homeSidePanel()}</div><div class="modal-backdrop" id="projectModal"><form class="modal" id="projectForm"><h2>สร้างโปรเจกต์</h2><p>เพิ่มพื้นที่สำหรับจัดการงานของคุณ</p><div class="field"><label>ชื่อโปรเจกต์</label><input name="name" required maxlength="60"></div><div class="field"><label>คำอธิบาย</label><textarea name="desc"></textarea></div><div class="field"><label>กำหนดส่ง</label><input name="deadline" type="date" required value="${shiftDate(7)}"></div><div class="form-actions"><button type="button" class="btn" data-close>ยกเลิก</button><button class="btn primary">สร้างโปรเจกต์</button></div></form></div><div class="modal-backdrop" id="submitModal"><section class="modal celebration-modal"><div class="celebration-mark">✓</div><h2>ยินดีด้วย!</h2><p id="submitMessage">ส่งงานเรียบร้อยแล้ว</p><div class="form-actions"><button class="btn primary" id="closeSubmit">ตกลง</button></div></section></div>`;
  
- // Delegate both reminder actions from the freshly-rendered app root.
- // Capture phase keeps these actions independent from other project click handlers.
- $('#app').addEventListener('click',event=>{
-  const button=event.target.closest?.('#addProjectReminder, #addDayReminder');
-  if(!button)return;
-  event.preventDefault();
-  event.stopPropagation();
-  try{
-   if(!project.supabaseId){showNotice('โปรเจกต์นี้ยังไม่พร้อมสร้างการแจ้งเตือน');return;}
-   calendarSelectedDate=button.id==='addDayReminder'?selectedDay:todayISO();
-   openCalendarReminderEditor(null,id);
-  }catch(error){
-   console.error('Open calendar reminder editor failed:',error);
-   showNotice('เปิดหน้าสร้างการแจ้งเตือนไม่สำเร็จ: '+(error?.message||String(error)));
-  }
- },true);
  bindBackdropDismiss(); bindNav();bindSideActions();
  $$('[data-fav]').forEach(b=>b.onclick=async e=>{e.preventDefault();const p=projects.find(x=>x.id===Number(b.dataset.fav));if(!p)return;p.favorite=!p.favorite;save();renderHome();try{await persistProjectToSupabase(p);}catch(error){showNotice('บันทึก Favorite ไป Supabase ไม่สำเร็จ: '+error.message);}});
 
@@ -665,6 +649,22 @@ function renderProject(){
  <div class="modal-backdrop" id="taskModal"><form class="modal task-modal" id="taskForm"><h2 id="taskModalTitle">สร้างงาน</h2><p id="taskModalSubtitle">กำหนดรายละเอียดและผู้รับผิดชอบ</p><div class="field"><label>ชื่องาน</label><input name="title" required maxlength="100"></div><div class="field"><label>คำอธิบาย</label><textarea name="desc"></textarea></div><div class="form-grid"><div class="field"><label>วันที่เริ่ม</label><input name="date" type="date" required></div><div class="field"><label>วันที่ต้องส่ง</label><input name="deadline" type="date" required></div></div><div class="field"><label>ลูกทีมสำหรับงานนี้ (เลือกได้หลายคน)</label><div id="assigneeChoices" class="choice-list"></div></div><div class="field"><label>แจ้งเตือนเริ่มต้น (ตั้งโดยผู้เพิ่มงาน)</label><select name="reminder"><option value="none">ไม่แจ้งเตือน</option><option value="0">วันครบกำหนด</option><option value="1">ก่อนกำหนด 1 วัน</option><option value="3">ก่อนกำหนด 3 วัน</option><option value="7">ก่อนกำหนด 7 วัน</option></select></div><div class="field" id="reminderTimeField"><label for="reminderTime">เวลาแจ้งเตือน (24 ชั่วโมง)</label><input id="reminderTime" name="reminderTime" type="time" value="09:00" required></div><div class="field" id="taskCreateMuteField"><label class="inline-check"><input type="checkbox" id="taskCreateMuteNotifications"> ไม่สนใจการแจ้งเตือนจากงานนี้</label></div><div class="field" id="personalReminderSettings"><label>การแจ้งเตือนส่วนตัว</label><select id="taskPersonalReminderDays"><option value="inherit">ใช้ค่าเริ่มต้นของงาน</option><option value="none">ไม่แจ้งเตือน</option><option value="0">วันครบกำหนด</option><option value="1">ก่อน 1 วัน</option><option value="3">ก่อน 3 วัน</option><option value="7">ก่อน 7 วัน</option></select><label for="taskPersonalReminderTime">เวลาแจ้งเตือนส่วนตัว</label><input id="taskPersonalReminderTime" type="text" inputmode="numeric" maxlength="5" data-clock-entry placeholder="HH:MM" value="09:00"><label class="inline-check"><input type="checkbox" id="taskMuteNotifications"> ไม่สนใจการแจ้งเตือนจากงานนี้</label></div><div class="field"><label>สีเริ่มต้นของงาน</label><div id="colorPicker"></div><input type="hidden" name="color" value="#2878e5"></div><div class="form-actions task-form-actions"><button type="button" class="btn" data-close-task>กลับ</button><button class="btn primary" id="saveTaskBtn">สร้างงาน</button></div><div class="task-danger-zone"><button type="button" class="task-delete-link delete-action" id="deleteTask">ลบ To-do</button></div></form></div>
  <div class="modal-backdrop" id="submitModal"><section class="modal celebration-modal"><div class="celebration-mark">✓</div><h2>ยินดีด้วย!</h2><p id="submitMessage">ส่งงานเรียบร้อยแล้ว</p><div class="form-actions"><button class="btn primary" id="closeSubmit">ตกลง</button></div></section></div>
  <div class="modal-backdrop" id="dayModal"><section class="modal"><h2 id="dayTitle">งานในวันนี้</h2><div id="dayTasks"></div><div class="form-actions"><button class="btn" id="closeDay">ปิด</button><button type="button" class="btn" id="addDayReminder">＋ เพิ่มแจ้งเตือน</button><button class="btn primary" id="addDayTask">＋ เพิ่มงานวันนี้</button></div></section></div><div class="modal-backdrop" id="reminderModal"><section class="modal"><h2 id="reminderTitle">ตั้งเวลาแจ้งเตือน</h2><p>ตั้งค่าเฉพาะบัญชีของคุณ</p><div class="field"><label>แจ้งเตือน</label><select id="reminderDays"><option value="none">ไม่แจ้งเตือน</option><option value="inherit">ใช้ค่าเริ่มต้นจากหัวหน้างาน</option><option value="0">วันครบกำหนด</option><option value="1">ก่อน 1 วัน</option><option value="3">ก่อน 3 วัน</option><option value="7">ก่อน 7 วัน</option></select></div><div class="field"><label>เวลาแจ้งเตือน</label><input type="text" id="reminderClock" inputmode="text" maxlength="5" data-clock-entry placeholder="HH:MM" pattern="(?:[01]\\d|2[0-3]):[0-5]\\d" value="09:00"></div><label class="inline-check"><input type="checkbox" id="muteTaskNotifications"> ไม่สนใจการแจ้งเตือนจากงานนี้</label><div class="form-actions"><button type="button" class="btn" id="closeReminder">กลับ</button><button type="button" class="btn primary" id="saveReminder">บันทึก</button></div></section></div>`;
+ // Project reminder controls must be bound after renderProject writes its HTML.
+ // Keep the handler on #app so both the header and day-modal buttons use one path.
+ $('#app').addEventListener('click',event=>{
+  const button=event.target.closest?.('#addProjectReminder, #addDayReminder');
+  if(!button)return;
+  event.preventDefault();
+  event.stopPropagation();
+  try{
+   if(!project.supabaseId){showNotice('โปรเจกต์นี้ยังไม่พร้อมสร้างการแจ้งเตือน');return;}
+   calendarSelectedDate=button.id==='addDayReminder'?selectedDay:todayISO();
+   openCalendarReminderEditor(null,id);
+  }catch(error){
+   console.error('Open calendar reminder editor failed:',error);
+   showNotice('เปิดหน้าสร้างการแจ้งเตือนไม่สำเร็จ: '+(error?.message||String(error)));
+  }
+ },true);
  bindBackdropDismiss(); bindNav();bindSideActions();
  let pendingInvitations=[];
  let inviteLinks=[];
