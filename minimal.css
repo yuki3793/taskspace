@@ -291,3 +291,15 @@ button.mini-icon.delete-action{width:32px;height:32px;min-height:32px;padding:0!
   .calendar-reminder-color-field .standard-color-grid{grid-template-columns:repeat(8,24px);gap:7px}
   .calendar-reminder-color-field .color-swatch{width:23px;height:23px}
 }
+
+
+/* Shared modal geometry: consistent width, content-driven height. */
+.modal-backdrop > .modal:not(.celebration-modal):not(.app-confirm-modal){
+ width:min(650px,calc(100vw - 36px));
+ max-width:650px;
+ height:auto;
+ max-height:90vh;
+ max-height:90dvh;
+ box-sizing:border-box;
+ overflow-y:auto;
+}
