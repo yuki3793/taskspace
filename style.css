@@ -634,3 +634,11 @@ button.mini-icon.danger-text{width:32px;height:32px;min-height:32px;padding:0;di
   .project-grid{grid-template-columns:1fr;gap:10px}
   .project-card{padding:14px}
 }
+
+/* Notification actions */
+.notification-item{flex-wrap:wrap}
+.notification-copy{flex:1;min-width:180px}
+.notification-item-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-left:auto}
+.notification-item.read .notification-dot{background:#aab3c0}
+.notification-read-action{font-weight:600}
+@media(max-width:650px){.notification-item-actions{width:100%;justify-content:flex-start;margin-left:21px}}
