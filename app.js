@@ -341,12 +341,14 @@ function startTaskRealtime(){
   .on('postgres_changes',{event:'*',schema:'public',table:'tasks'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'task_participants'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'task_progress'},()=>refreshTasksFromRealtime())
+  .on('postgres_changes',{event:'*',schema:'public',table:'projects'},()=>refreshTasksFromRealtime())
+  .on('postgres_changes',{event:'*',schema:'public',table:'project_members'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'task_notification_preferences',filter:'user_id=eq.'+authUser.id},()=>syncTaskNotificationPreferences({uploadLegacy:false}).then(()=>{if(!document.querySelector('.modal-backdrop.open')){if(document.body.dataset.page==='project')renderProject();else if(document.body.dataset.page==='home')renderHome();}}).catch(error=>console.warn('Notification preference sync failed:',error)))
   .on('postgres_changes',{event:'INSERT',schema:'public',table:'app_notifications',filter:'user_id=eq.'+authUser.id},payload=>handleRealtimeAppNotification(payload.new))
   .subscribe(status=>{if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){console.warn('Taskspace Realtime status:',status);refreshTasksFromRealtime();}if(status==='SUBSCRIBED')console.info('Taskspace Realtime connected');});
  if(taskSyncFallback)clearInterval(taskSyncFallback);taskSyncFallback=setInterval(()=>{if(document.visibilityState==='visible'&&navigator.onLine)refreshTasksFromRealtime();},60000);
 }
-function refreshTasksFromRealtime(){if(taskRealtimeTimer)clearTimeout(taskRealtimeTimer);taskRealtimeTimer=setTimeout(async()=>{if(taskRealtimeBusy){taskRealtimeQueued=true;return;}taskRealtimeBusy=true;try{await syncTasksWithSupabase({uploadLocal:false});await syncTaskNotificationPreferences({uploadLegacy:false});if(!document.querySelector('.modal-backdrop.open')){if(document.body.dataset.page==='project')renderProject();else if(document.body.dataset.page==='home')renderHome();else if(document.body.dataset.page==='notifications')renderNotifications();}}catch(error){console.error('Taskspace realtime sync failed:',error);}finally{taskRealtimeBusy=false;if(taskRealtimeQueued){taskRealtimeQueued=false;refreshTasksFromRealtime();}}},250);}
+function refreshTasksFromRealtime(){if(taskRealtimeTimer)clearTimeout(taskRealtimeTimer);taskRealtimeTimer=setTimeout(async()=>{if(taskRealtimeBusy){taskRealtimeQueued=true;return;}taskRealtimeBusy=true;try{await syncProjectsWithSupabase();await syncTasksWithSupabase({uploadLocal:false});await syncTaskNotificationPreferences({uploadLegacy:false});if(!document.querySelector('.modal-backdrop.open')){if(document.body.dataset.page==='project')renderProject();else if(document.body.dataset.page==='home')renderHome();else if(document.body.dataset.page==='notifications')renderNotifications();}}catch(error){console.error('Taskspace realtime sync failed:',error);}finally{taskRealtimeBusy=false;if(taskRealtimeQueued){taskRealtimeQueued=false;refreshTasksFromRealtime();}}},250);}
 window.addEventListener('focus',()=>{if(authUser)refreshTasksFromRealtime();});
 document.addEventListener('visibilitychange',()=>{if(authUser&&document.visibilityState==='visible')refreshTasksFromRealtime();});
 
@@ -390,23 +392,25 @@ async function persistProjectToSupabase(project,{syncFavorite=true}={}){
 }
 async function syncProjectsWithSupabase(){
  if(!authUser)return;
- // Fetch the remote project list and favorites once instead of issuing
- // several sequential reads for every local project.
- const [{data:remoteRows,error:remoteError},{data:favoriteRows,error:favoriteError}]=await Promise.all([
-  taskspaceSupabase.from('projects').select('id,name,description,due_date,created_by,deleted_at').order('created_at'),
-  taskspaceSupabase.from('project_favorites').select('project_id').eq('user_id',authUser.id)
- ]);
+ // The projects query is authoritative for visibility. A favorite-read failure
+ // must never prevent shared projects from being loaded.
+ const {data:remoteRows,error:remoteError}=await taskspaceSupabase.from('projects').select('id,name,description,due_date,created_by,deleted_at').order('created_at');
  if(remoteError)throw remoteError;
- if(favoriteError)throw favoriteError;
+ const {data:favoriteRows,error:favoriteError}=await taskspaceSupabase.from('project_favorites').select('project_id').eq('user_id',authUser.id);
+ const favoriteSyncAvailable=!favoriteError;
+ if(favoriteError)console.warn('Taskspace favorite sync failed; project loading will continue:',favoriteError);
  const allRemoteById=new Map((remoteRows||[]).map(row=>[row.id,row]));
  const remoteById=new Map((remoteRows||[]).filter(row=>!row.deleted_at).map(row=>[row.id,row]));
  const favoriteIds=new Set((favoriteRows||[]).map(row=>row.project_id));
 
- // Propagate server-side deletions to local copies on every device.
+ // Remote state wins over stale local deletion markers. A project deleted on
+ // the server stays hidden; an active shared project must not be hidden by an
+ // old local cache entry on another member's device.
  for(const project of projects){
   if(!project.supabaseId)continue;
   const remote=allRemoteById.get(project.supabaseId);
-  if(remote?.deleted_at&&!project.deletedAt)project.deletedAt=remote.deleted_at;
+  if(remote?.deleted_at)project.deletedAt=remote.deleted_at;
+  else if(remote&&!remote.deleted_at)delete project.deletedAt;
  }
 
  // Create only local projects that have not been synced yet. Resolve the
@@ -430,33 +434,25 @@ async function syncProjectsWithSupabase(){
   }));
  }
 
- // Preserve local soft-deletion state without rewriting every existing row.
- const deletedProjects=projects.filter(p=>p.deletedAt&&p.supabaseId&&remoteById.has(p.supabaseId));
- await Promise.all(deletedProjects.map(async project=>{
-  const {error}=await taskspaceSupabase.rpc('taskspace_soft_delete_project',{
-   _project_id:project.supabaseId,
-   _deleted_at:project.deletedAt
-  });
-  if(error)throw error;
-  remoteById.delete(project.supabaseId);
- }));
-
- // Reconcile favorite state with one initial read; only changed rows are written.
- const favoriteWrites=[];
- for(const project of projects){
-  if(!project.supabaseId||!remoteById.has(project.supabaseId))continue;
-  const isFavorite=favoriteIds.has(project.supabaseId);
-  if(project.favorite&&!isFavorite){
-   favoriteWrites.push(taskspaceSupabase.from('project_favorites').insert({project_id:project.supabaseId,user_id:authUser.id}).then(({error})=>{if(error)throw error;}));
-   favoriteIds.add(project.supabaseId);
-  }else if(!project.favorite&&isFavorite){
-   favoriteWrites.push(taskspaceSupabase.from('project_favorites').delete().eq('project_id',project.supabaseId).eq('user_id',authUser.id).then(({error})=>{if(error)throw error;}));
-   favoriteIds.delete(project.supabaseId);
+ // Reconcile favorites only when the per-user favorites query succeeded.
+ if(favoriteSyncAvailable){
+  const favoriteWrites=[];
+  for(const project of projects){
+   if(!project.supabaseId||!remoteById.has(project.supabaseId))continue;
+   const isFavorite=favoriteIds.has(project.supabaseId);
+   if(project.favorite&&!isFavorite){
+    favoriteWrites.push(taskspaceSupabase.from('project_favorites').insert({project_id:project.supabaseId,user_id:authUser.id}).then(({error})=>{if(error)throw error;}));
+    favoriteIds.add(project.supabaseId);
+   }else if(!project.favorite&&isFavorite){
+    favoriteWrites.push(taskspaceSupabase.from('project_favorites').delete().eq('project_id',project.supabaseId).eq('user_id',authUser.id).then(({error})=>{if(error)throw error;}));
+    favoriteIds.delete(project.supabaseId);
+   }
   }
+  await Promise.all(favoriteWrites);
  }
- await Promise.all(favoriteWrites);
 
- // Merge remote-only projects and refresh favorite flags locally.
+ // Merge every active project returned by RLS, including projects created by
+ // other members and projects not previously cached on this device.
  for(const row of remoteById.values()){
   let local=projects.find(project=>project.supabaseId===row.id);
   if(!local){
@@ -464,7 +460,11 @@ async function syncProjectsWithSupabase(){
    projects.push(local);
   }else{
    local.createdBy=row.created_by;
-   local.favorite=favoriteIds.has(row.id);
+   local.name=row.name;
+   local.desc=row.description||'';
+   local.deadline=row.due_date||'';
+   delete local.deletedAt;
+   if(favoriteSyncAvailable)local.favorite=favoriteIds.has(row.id);
   }
  }
  save();
