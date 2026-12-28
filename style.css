@@ -488,3 +488,81 @@ button[data-delete-current-calendar-reminder]:focus-visible{outline:3px solid #e
 #deleteProject{min-width:150px;}
 button.mini-icon.danger-text{width:32px;height:32px;min-height:32px;padding:0;display:inline-grid;place-items:center;font-size:18px;}
 @media(max-width:600px){.task-danger-zone{margin-top:22px;padding-top:16px}.task-danger-zone .task-delete-link{width:100%}.task-form-actions{display:grid!important;grid-template-columns:1fr 1fr!important}.task-form-actions #saveTaskBtn{margin:0;width:100%}}
+
+
+/* Month calendar: enforce square day cells and clip overflow without compressing rows. */
+.calendar-grid{
+  box-sizing:border-box;
+  width:100%;
+  aspect-ratio:7 / 6;
+  grid-template-rows:repeat(6,minmax(0,1fr));
+  min-height:0;
+}
+.calendar-grid .day{
+  box-sizing:border-box;
+  min-height:0;
+  height:100%;
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+  padding:6px 5px;
+}
+.calendar-grid .day-head{
+  flex:0 0 auto;
+  min-width:0;
+  overflow:hidden;
+}
+.calendar-grid .day-events{
+  flex:1 1 auto;
+  min-height:0;
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+}
+.calendar-grid .day-events > *{
+  box-sizing:border-box;
+  flex:0 0 19px;
+  min-height:19px;
+  max-height:19px;
+  min-width:0;
+}
+.calendar-grid .event-segment,
+.calendar-grid .project-reminder-event{
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+.calendar-grid .project-reminder-event{
+  display:block;
+  width:100%;
+  height:19px;
+  line-height:19px;
+  padding:0 5px;
+  border:0;
+  border-radius:4px;
+  background:#fff0cf;
+  color:#76500b;
+  text-align:left;
+  font:600 10px/19px 'IBM Plex Sans Thai',sans-serif;
+  cursor:pointer;
+}
+@media(max-width:520px){
+  .calendar-grid .day{padding:3px 2px}
+  .calendar-grid .day-head{min-height:18px;margin:0 0 2px}
+  .calendar-grid .day-count,
+  .calendar-grid .day-reminder-count{display:none}
+  .calendar-grid .day-events{gap:2px}
+  .calendar-grid .day-events > *{
+    flex-basis:15px;
+    min-height:15px;
+    max-height:15px;
+  }
+  .calendar-grid .event-segment,
+  .calendar-grid .project-reminder-event{
+    height:15px;
+    line-height:15px;
+    font-size:8px;
+    padding:0 2px;
+  }
+}
