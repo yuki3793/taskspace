@@ -175,3 +175,20 @@ input:focus,select:focus,textarea:focus{outline:3px solid color-mix(in srgb,var(
  .day-count,.day-reminder-count{font-size:.58rem}
  .project-reminder-event,.event-segment{font-size:.62rem;padding:3px 4px}
 }
+
+/* Combined task and reminder agenda shown after selecting a project-calendar day. */
+.day-agenda{display:grid;gap:18px;max-height:min(65vh,680px);overflow:auto;padding-right:3px}
+.day-agenda-section{display:grid;gap:10px;min-width:0}
+.day-agenda-section>h3{display:flex;align-items:center;gap:8px;margin:0;padding-bottom:8px;border-bottom:1px solid var(--minimal-border);font-size:1rem}
+.day-agenda-section>h3 span{font-size:.78rem;color:var(--minimal-muted);font-weight:500}
+.day-reminder-card{display:flex;align-items:flex-start;gap:12px;padding:12px;border:1px solid var(--minimal-border);border-radius:10px;background:var(--minimal-surface-soft);min-width:0}
+.day-reminder-time{font-weight:700;font-variant-numeric:tabular-nums;min-width:48px}
+.day-reminder-content{flex:1;min-width:0;overflow-wrap:anywhere}
+.day-reminder-content p{margin:4px 0;white-space:pre-wrap}
+.day-reminder-content small,.day-reminder-readonly{color:var(--minimal-muted);font-size:.78rem}
+.day-reminder-card .btn{flex:0 0 auto}
+@media(max-width:560px){
+ .day-reminder-card{gap:8px;flex-wrap:wrap}
+ .day-reminder-content{flex:1 1 calc(100% - 60px)}
+ .day-reminder-card .btn{margin-left:56px}
+}
