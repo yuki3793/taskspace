@@ -259,3 +259,13 @@ button.mini-icon.delete-action{width:32px;height:32px;min-height:32px;padding:0!
 .day-reminder-card.is-dismissed .day-reminder-content b,.day-reminder-card.is-dismissed .day-reminder-time{color:var(--minimal-muted)!important;}
 .day-reminder-card.is-dismissed .day-reminder-actions .btn{color:var(--minimal-muted)!important;border-color:var(--minimal-border)!important;background:var(--minimal-surface-soft)!important;}
 .day-reminder-dismissed-label{margin:10px 0 0;padding-top:12px;border-top:1px dashed var(--minimal-border);color:var(--minimal-muted);font-size:.8rem;font-weight:600;}
+
+
+/* Final calendar sizing override: fill the content column and keep all day cells square. */
+.calendar{width:100%;max-width:none;margin:0;}
+.calendar-grid{
+  width:100%;
+  aspect-ratio:7 / 6;
+  grid-template-rows:repeat(6,minmax(0,1fr))!important;
+}
+.calendar-grid .day{min-width:0;min-height:0;height:100%;}
