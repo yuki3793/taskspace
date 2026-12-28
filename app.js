@@ -102,8 +102,11 @@ window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change',
 async function getPersonalWorkspaceId(){
  const {data,error}=await taskspaceSupabase.from('workspaces').select('id').eq('created_by',authUser.id).eq('kind','personal').is('deleted_at',null).maybeSingle();
  if(error)throw error;
- if(!data?.id)throw new Error('ไม่พบ Personal Workspace ของบัญชีนี้');
- return data.id;
+ if(data?.id)return data.id;
+ const {data:workspaceId,error:ensureError}=await taskspaceSupabase.rpc('ensure_personal_workspace');
+ if(ensureError)throw ensureError;
+ if(!workspaceId)throw new Error('เซิร์ฟเวอร์สร้าง Personal Workspace ไม่สำเร็จ');
+ return workspaceId;
 }
 async function callProjectInvitations(payload){
  const {data,error}=await taskspaceSupabase.functions.invoke('project-invitations',{body:payload});
