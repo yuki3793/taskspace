@@ -592,20 +592,22 @@ function projectSidePanel(id,projectTasks){
 function renderHome(){
  $('#app').innerHTML=navbar('home')+`<div class="layout"><main class="main"><div class="page-head"><div><div class="eyebrow">ภาพรวมงาน</div><h1 class="page-title">โปรเจกต์</h1><p class="sub">รวมโปรเจกต์และงานที่กำลังดำเนินการ</p></div><button class="btn primary" id="addProject">＋ สร้างโปรเจกต์</button></div><div class="project-grid">${projects.filter(p=>!p.deletedAt).map(p=>{const list=tasks.filter(t=>Number(t.projectId)===Number(p.id));const done=list.filter(t=>statusFor(t)==='done').length;const pct=list.length?Math.round(list.reduce((s,t)=>s+overallProgress(t),0)/list.length):0;return `<article class="project-card"><div class="card-top"><span class="eyebrow">PROJECT</span><button class="star ${p.favorite?'on':''}" data-fav="${p.id}">${p.favorite?'★':'☆'}</button></div><a href="project.html?id=${p.id}"><h3>${esc(p.name)}</h3><p>${esc(p.desc)}</p></a><div class="project-mini-progress"><div><span>ความคืบหน้า</span><b>${pct}%</b></div><div class="progress-track"><i style="width:${pct}%"></i></div><small>${done}/${list.length} งานเสร็จ</small></div><div class="card-foot"><span><span class="dot ${daysUntil(p.deadline)<=3?'danger':'blue'}"></span>${daysUntil(p.deadline)<0?'เลยกำหนดส่ง':daysUntil(p.deadline)<=3?'ใกล้ กำหนดส่ง':'กำหนดส่ง'} · ${formatDate(p.deadline)}</span><a href="project.html?id=${p.id}">เปิด →</a></div></article>`;}).join('')}</div></main>${homeSidePanel()}</div><div class="modal-backdrop" id="projectModal"><form class="modal" id="projectForm"><h2>สร้างโปรเจกต์</h2><p>เพิ่มพื้นที่สำหรับจัดการงานของคุณ</p><div class="field"><label>ชื่อโปรเจกต์</label><input name="name" required maxlength="60"></div><div class="field"><label>คำอธิบาย</label><textarea name="desc"></textarea></div><div class="field"><label>กำหนดส่ง</label><input name="deadline" type="date" required value="${shiftDate(7)}"></div><div class="form-actions"><button type="button" class="btn" data-close>ยกเลิก</button><button class="btn primary">สร้างโปรเจกต์</button></div></form></div><div class="modal-backdrop" id="submitModal"><section class="modal celebration-modal"><div class="celebration-mark">✓</div><h2>ยินดีด้วย!</h2><p id="submitMessage">ส่งงานเรียบร้อยแล้ว</p><div class="form-actions"><button class="btn primary" id="closeSubmit">ตกลง</button></div></section></div>`;
  
- const addProjectReminderButton=$('#addProjectReminder');
- addProjectReminderButton?.addEventListener('click',event=>{
+ // Delegate both reminder actions from the freshly-rendered app root.
+ // Capture phase keeps these actions independent from other project click handlers.
+ $('#app').addEventListener('click',event=>{
+  const button=event.target.closest?.('#addProjectReminder, #addDayReminder');
+  if(!button)return;
   event.preventDefault();
-  if(!project.supabaseId){showNotice('โปรเจกต์นี้ยังไม่พร้อมสร้างการแจ้งเตือน');return;}
-  calendarSelectedDate=todayISO();
-  openCalendarReminderEditor(null,id);
- });
- const addDayReminderButton=$('#addDayReminder');
- addDayReminderButton?.addEventListener('click',event=>{
-  event.preventDefault();
-  if(!project.supabaseId){showNotice('โปรเจกต์นี้ยังไม่พร้อมสร้างการแจ้งเตือน');return;}
-  calendarSelectedDate=selectedDay;
-  openCalendarReminderEditor(null,id);
- });
+  event.stopPropagation();
+  try{
+   if(!project.supabaseId){showNotice('โปรเจกต์นี้ยังไม่พร้อมสร้างการแจ้งเตือน');return;}
+   calendarSelectedDate=button.id==='addDayReminder'?selectedDay:todayISO();
+   openCalendarReminderEditor(null,id);
+  }catch(error){
+   console.error('Open calendar reminder editor failed:',error);
+   showNotice('เปิดหน้าสร้างการแจ้งเตือนไม่สำเร็จ: '+(error?.message||String(error)));
+  }
+ },true);
  bindBackdropDismiss(); bindNav();bindSideActions();
  $$('[data-fav]').forEach(b=>b.onclick=async e=>{e.preventDefault();const p=projects.find(x=>x.id===Number(b.dataset.fav));if(!p)return;p.favorite=!p.favorite;save();renderHome();try{await persistProjectToSupabase(p);}catch(error){showNotice('บันทึก Favorite ไป Supabase ไม่สำเร็จ: '+error.message);}});
 
