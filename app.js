@@ -753,7 +753,7 @@ function showDayTasks(date){
  $('#dayTitle').textContent='รายการวันที่ '+formatDate(selectedDay);
  $('#dayTasks').innerHTML='<div class="day-agenda">'+taskSection+reminderSection+'</div>';
  showModalStep('dayModal');bindDayTaskActions();
- $('[data-view-day-reminder]').forEach(button=>button.onclick=()=>{
+ $$('[data-view-day-reminder]').forEach(button=>button.onclick=()=>{
   const item=calendarReminders.find(reminder=>reminder.id===button.dataset.viewDayReminder);
   if(!item)return;
   if(item.created_by===authUser?.id){openCalendarReminderEditor(item,id);return;}
