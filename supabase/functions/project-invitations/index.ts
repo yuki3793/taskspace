@@ -61,7 +61,7 @@ async function canManageProject(admin: ReturnType<typeof createClient>, projectI
     .eq("user_id", userId)
     .maybeSingle();
   if (projectError) throw projectError;
-  return projectRole?.role === "admin";
+  return ["owner", "admin"].includes(projectRole?.role ?? "");
 }
 
 async function canViewProject(admin: ReturnType<typeof createClient>, projectId: string, userId: string) {
@@ -94,7 +94,7 @@ async function queueProjectInvitationNotification(
 ) {
   const eventKey = `project-invite:${invitationId}`;
   const { error: notificationError } = await admin
-    .from("app_notifications")
+    .from("notifications")
     .upsert({
       user_id: recipientId,
       event_key: eventKey,
@@ -104,7 +104,7 @@ async function queueProjectInvitationNotification(
   if (notificationError) throw notificationError;
 
   const { data: notification, error: savedError } = await admin
-    .from("app_notifications")
+    .from("notifications")
     .select("id")
     .eq("user_id", recipientId)
     .eq("event_key", eventKey)
@@ -263,6 +263,18 @@ Deno.serve(async (req: Request) => {
 
     if (!/^[0-9a-f-]{36}$/i.test(projectId)) return json({ error: "รหัสโปรเจกต์ไม่ถูกต้อง" }, 400);
 
+    if (action === "get_project") {
+      if (!(await canViewProject(admin, projectId, user.id))) {
+        return json({ error: "คุณไม่มีสิทธิ์เข้าถึงโปรเจกต์นี้" }, 403);
+      }
+      const { data: project, error: projectError } = await admin
+        .from("projects").select("id,name,description,due_date,created_by")
+        .eq("id", projectId).is("deleted_at", null).maybeSingle();
+      if (projectError) throw projectError;
+      if (!project) return json({ error: "ไม่พบโปรเจกต์หรือโปรเจกต์ถูกลบแล้ว" }, 404);
+      return json({ ok: true, project });
+    }
+
     if (action === "list") {
       const canView = await canViewProject(admin, projectId, user.id);
       if (!canView) return json({ error: "คุณไม่มีสิทธิ์ดูสมาชิกโปรเจกต์นี้" }, 403);
@@ -309,6 +321,7 @@ Deno.serve(async (req: Request) => {
         name: member.profiles?.display_name || member.email || "สมาชิก",
         avatarUrl: member.profiles?.avatar_url ?? null,
         role: member.role,
+        isPrimaryOwner: member.user_id === projectMeta.created_by,
         joinedAt: member.joined_at,
       }));
       if (!memberList.some((member) => member.userId === projectMeta.created_by)) {
@@ -323,6 +336,7 @@ Deno.serve(async (req: Request) => {
           name: ownerProfile?.display_name || ownerResult?.user?.email || "เจ้าของโปรเจกต์",
           avatarUrl: ownerProfile?.avatar_url ?? null,
           role: "owner",
+          isPrimaryOwner: true,
           joinedAt: null,
         });
       }
@@ -504,6 +518,71 @@ Deno.serve(async (req: Request) => {
         invitationId: invitation.id,
         expiresAt: new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString(),
       });
+    }
+
+    if (action === "update_role") {
+      if (!(await canManageProject(admin, projectId, user.id))) {
+        return json({ error: "เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้น" }, 403);
+      }
+      const memberId = String(body.userId ?? "");
+      const role = String(body.role ?? "");
+      if (!/^[0-9a-f-]{36}$/i.test(memberId) || !["owner", "admin", "member"].includes(role)) {
+        return json({ error: "ข้อมูลบทบาทสมาชิกไม่ถูกต้อง" }, 400);
+      }
+      if (memberId === user.id) {
+        return json({ error: "ไม่สามารถเปลี่ยนบทบาทของบัญชีตัวเองได้" }, 400);
+      }
+
+      const { data: project, error: projectError } = await admin
+        .from("projects").select("created_by,workspace_id").eq("id", projectId).maybeSingle();
+      if (projectError) throw projectError;
+      if (!project) return json({ error: "ไม่พบโปรเจกต์นี้" }, 404);
+      const isPrimaryOwner = project.created_by === user.id;
+      const { data: workspaceRole, error: workspaceError } = await admin
+        .from("workspace_members").select("role").eq("workspace_id", project.workspace_id)
+        .eq("user_id", user.id).maybeSingle();
+      if (workspaceError) throw workspaceError;
+      const isWorkspaceManager = ["owner", "admin"].includes(workspaceRole?.role ?? "");
+
+      const { data: member, error: memberError } = await admin
+        .from("project_members").select("role").eq("project_id", projectId).eq("user_id", memberId).maybeSingle();
+      if (memberError) throw memberError;
+      if (!member || memberId === project.created_by) {
+        return json({ error: "ไม่พบสมาชิกหรือไม่สามารถเปลี่ยนบทบาทเจ้าของหลักได้" }, 404);
+      }
+      if (member.role === "owner" && !isPrimaryOwner) {
+        return json({ error: "เฉพาะเจ้าของหลักเท่านั้นที่เปลี่ยนบทบาทเจ้าของร่วมได้" }, 403);
+      }
+      if (role === "owner" && !isPrimaryOwner) {
+        return json({ error: "เฉพาะเจ้าของหลักเท่านั้นที่แต่งตั้งเจ้าของร่วมได้" }, 403);
+      }
+      if (role === "admin" && !isPrimaryOwner && !isWorkspaceManager) {
+        return json({ error: "เฉพาะเจ้าของหลักหรือผู้ดูแล Workspace เท่านั้นที่แต่งตั้งหัวหน้าคุมงานได้" }, 403);
+      }
+
+      const { error: updateError } = await admin.rpc("taskspace_update_project_member_role", {
+        _project_id: projectId,
+        _user_id: memberId,
+        _role: role,
+      });
+      if (updateError) throw updateError;
+      return json({ ok: true, role });
+    }
+
+    if (action === "rename_project") {
+      if (!(await canManageProject(admin, projectId, user.id))) {
+        return json({ error: "เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้นที่แก้ไขชื่อได้" }, 403);
+      }
+      const name = String(body.name ?? "").trim();
+      if (!name || name.length > 60) {
+        return json({ error: "ชื่อโปรเจกต์ต้องมีความยาว 1–60 ตัวอักษร" }, 400);
+      }
+      const { error: renameError } = await admin.rpc("taskspace_rename_project", {
+        _project_id: projectId,
+        _name: name,
+      });
+      if (renameError) throw renameError;
+      return json({ ok: true, name });
     }
 
     if (action === "remove") {
