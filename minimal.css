@@ -303,3 +303,30 @@ button.mini-icon.delete-action{width:32px;height:32px;min-height:32px;padding:0!
  box-sizing:border-box;
  overflow-y:auto;
 }
+
+
+/* Cleaner project header and full-width notification page. */
+.project-page-head{display:flex;align-items:flex-start;justify-content:space-between;gap:18px}
+.project-heading{display:flex;flex-direction:column;align-items:flex-start;gap:10px;min-width:0}
+.project-title-block{min-width:0}
+.back-home{font-size:13px;padding:7px 11px}
+.notifications-page{width:100%;max-width:none;margin:0;padding:28px clamp(16px,4vw,56px);box-sizing:border-box}
+.notifications-page>.page-head{display:flex;align-items:center;justify-content:space-between;gap:16px;margin:0 0 18px}
+.notifications-page .page-title{margin:0}
+.notifications-page .notification-list{display:grid;gap:10px;width:100%}
+.notifications-page .notification-item{width:100%;box-sizing:border-box}
+.notification-actions{display:flex;align-items:center;gap:8px}
+.icon-action{width:38px;height:38px;min-width:38px;padding:8px!important;display:inline-flex;align-items:center;justify-content:center}
+.icon-action svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}
+.notification-item-actions{display:flex;align-items:center;gap:8px}
+.notification-item-actions .icon-action{background:transparent;border:1px solid var(--minimal-border);color:var(--minimal-muted)}
+.notification-item-actions .notification-read-action{color:#16a36a}
+.notification-item-actions .notification-dismiss{color:#d14b54}
+.notification-item-actions .icon-action:hover{background:var(--minimal-surface-soft)}
+@media(max-width:640px){
+ .project-page-head{align-items:flex-start;flex-direction:column}
+ .notifications-page{padding:18px 14px}
+ .notifications-page>.page-head{align-items:flex-start;flex-direction:column}
+ .notification-actions{width:100%}
+ .notification-item-actions{margin-left:auto}
+}
