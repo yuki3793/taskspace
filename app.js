@@ -856,7 +856,7 @@ function calendarRecipientMarkup(projectId,selectedIds=[]){
   return '<label class="calendar-recipient-option"><input type="checkbox" name="calendarRecipients" value="'+esc(id)+'" '+(selectedIds.includes(id)?'checked':'')+'><span>'+esc(member.name||member.email||'สมาชิก')+'</span></label>';
  }).join('')+'</div><p class="theme-help">เฉพาะผู้สร้างและสมาชิกที่เลือกเท่านั้นที่จะเห็นและได้รับแจ้งเตือน</p>';
 }
-function openCalendarReminderEditor(reminder=null){
+function openCalendarReminderEditor(reminder=null,forcedProjectId=null){
  const projectOptions='<option value="">ส่วนตัว</option>'+projects.filter(p=>!p.deletedAt&&p.supabaseId).map(p=>'<option value="'+esc(p.supabaseId)+'">'+esc(p.name)+'</option>').join('');
  const date=reminder?localCalendarDateKey(reminder.remind_at):calendarSelectedDate;
  const time=reminder?new Date(reminder.remind_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false}):'09:00';
