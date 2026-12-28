@@ -568,10 +568,11 @@ button.mini-icon.danger-text{width:32px;height:32px;min-height:32px;padding:0;di
 }
 
 
-/* Reduce month calendar footprint while keeping all six week rows square. */
+/* Calendar fills its original page column; day cells remain square. */
 .calendar{
-  width:min(100%,770px);
-  margin-inline:auto;
+  width:100%;
+  max-width:none;
+  margin:0;
 }
 .calendar-grid{
   width:100%;
@@ -583,6 +584,53 @@ button.mini-icon.danger-text{width:32px;height:32px;min-height:32px;padding:0;di
   min-height:0;
   height:100%;
 }
-@media(max-width:520px){
-  .calendar{width:100%;}
+
+/* Compact, consistent project cards on the home page. */
+.project-grid{gap:12px;align-items:stretch}
+.project-card{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  padding:15px;
+  border-radius:13px;
+  background:var(--surface);
+}
+.project-card .card-top{min-height:22px}
+.project-card h3{
+  margin:7px 0 3px;
+  font-size:16px;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+.project-card p{
+  min-height:0;
+  margin:0;
+  line-height:1.45;
+  font-size:13px;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+}
+.project-card>a{display:block;min-width:0}
+.project-mini-progress{margin-top:11px}
+.project-mini-progress>div:first-child{margin-bottom:4px}
+.project-mini-progress .progress-track{height:6px}
+.project-mini-progress small{display:block;margin-top:4px}
+.project-card .card-foot{
+  gap:10px;
+  margin-top:auto;
+  padding-top:11px;
+  font-size:11px;
+  line-height:1.4;
+  align-items:flex-end;
+}
+.project-card .card-foot>span{min-width:0;overflow-wrap:anywhere}
+.project-card .card-foot>a{flex:none;font-weight:650}
+@media(max-width:850px){
+  .project-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:560px){
+  .project-grid{grid-template-columns:1fr;gap:10px}
+  .project-card{padding:14px}
 }
