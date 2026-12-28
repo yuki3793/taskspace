@@ -26,6 +26,9 @@ if(legacyDemoProjectIds.size){
  write('ts_tasks',tasks);
 }
 let notifications=read('ts_notifications',[]);
+let calendarReminders=[];
+let calendarViewDate=new Date();
+let calendarSelectedDate=todayISO();
 let pendingProjectInvites=[];
 let notificationRegistration=null;
 let testNotificationInterval=null;
@@ -345,10 +348,12 @@ function startTaskRealtime(){
   .on('postgres_changes',{event:'*',schema:'public',table:'project_members'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'task_notification_preferences',filter:'user_id=eq.'+authUser.id},()=>syncTaskNotificationPreferences({uploadLegacy:false}).then(()=>{if(!document.querySelector('.modal-backdrop.open')){if(document.body.dataset.page==='project')renderProject();else if(document.body.dataset.page==='home')renderHome();}}).catch(error=>console.warn('Notification preference sync failed:',error)))
   .on('postgres_changes',{event:'INSERT',schema:'public',table:'app_notifications',filter:'user_id=eq.'+authUser.id},payload=>handleRealtimeAppNotification(payload.new))
+  .on('postgres_changes',{event:'*',schema:'public',table:'calendar_reminders'},()=>syncCalendarReminders().then(()=>{if(document.body.dataset.page==='notifications')renderNotifications();}).catch(error=>console.warn('Calendar reminder sync failed:',error)))
+  .on('postgres_changes',{event:'*',schema:'public',table:'calendar_reminder_recipients'},()=>syncCalendarReminders().then(()=>{if(document.body.dataset.page==='notifications')renderNotifications();}).catch(error=>console.warn('Calendar reminder recipient sync failed:',error)))
   .subscribe(status=>{if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'){console.warn('Taskspace Realtime status:',status);refreshTasksFromRealtime();}if(status==='SUBSCRIBED')console.info('Taskspace Realtime connected');});
  if(taskSyncFallback)clearInterval(taskSyncFallback);taskSyncFallback=setInterval(()=>{if(document.visibilityState==='visible'&&navigator.onLine)refreshTasksFromRealtime();},60000);
 }
-function refreshTasksFromRealtime(){if(taskRealtimeTimer)clearTimeout(taskRealtimeTimer);taskRealtimeTimer=setTimeout(async()=>{if(taskRealtimeBusy){taskRealtimeQueued=true;return;}taskRealtimeBusy=true;try{await syncProjectsWithSupabase();await syncTasksWithSupabase({uploadLocal:false});await syncTaskNotificationPreferences({uploadLegacy:false});if(!document.querySelector('.modal-backdrop.open')){if(document.body.dataset.page==='project')renderProject();else if(document.body.dataset.page==='home')renderHome();else if(document.body.dataset.page==='notifications')renderNotifications();}}catch(error){console.error('Taskspace realtime sync failed:',error);}finally{taskRealtimeBusy=false;if(taskRealtimeQueued){taskRealtimeQueued=false;refreshTasksFromRealtime();}}},250);}
+function refreshTasksFromRealtime(){if(taskRealtimeTimer)clearTimeout(taskRealtimeTimer);taskRealtimeTimer=setTimeout(async()=>{if(taskRealtimeBusy){taskRealtimeQueued=true;return;}taskRealtimeBusy=true;try{await syncProjectsWithSupabase();await syncTasksWithSupabase({uploadLocal:false});await syncTaskNotificationPreferences({uploadLegacy:false});await syncCalendarReminders();if(!document.querySelector('.modal-backdrop.open')){if(document.body.dataset.page==='project')renderProject();else if(document.body.dataset.page==='home')renderHome();else if(document.body.dataset.page==='notifications')renderNotifications();}}catch(error){console.error('Taskspace realtime sync failed:',error);}finally{taskRealtimeBusy=false;if(taskRealtimeQueued){taskRealtimeQueued=false;refreshTasksFromRealtime();}}},250);}
 window.addEventListener('focus',()=>{if(authUser)refreshTasksFromRealtime();});
 document.addEventListener('visibilitychange',()=>{if(authUser&&document.visibilityState==='visible')refreshTasksFromRealtime();});
 
@@ -795,12 +800,107 @@ async function submitTask(t){
  if(document.body.dataset.page==='project')renderProject();else renderHome();
  $('#submitMessage').textContent='ส่งงาน "'+t.title+'" เรียบร้อยแล้ว';showModalStep('submitModal');
 }
+function localCalendarDateKey(value){
+ const date=value instanceof Date?value:new Date(value);
+ if(Number.isNaN(date.getTime()))return '';
+ return date.getFullYear()+'-'+String(date.getMonth()+1).padStart(2,'0')+'-'+String(date.getDate()).padStart(2,'0');
+}
+async function syncCalendarReminders(){
+ if(!authUser)return;
+ const {data,error}=await taskspaceSupabase.from('calendar_reminders')
+  .select('id,created_by,project_id,visibility,title,details,remind_at,created_at,calendar_reminder_recipients(user_id)')
+  .is('deleted_at',null).order('remind_at',{ascending:true}).limit(300);
+ if(error)throw error;
+ calendarReminders=(data||[]).map(row=>({...row,recipients:(row.calendar_reminder_recipients||[]).map(item=>item.user_id)}));
+}
+function calendarReminderDays(){
+ const year=calendarViewDate.getFullYear(),month=calendarViewDate.getMonth();
+ const first=new Date(year,month,1),offset=(first.getDay()+6)%7,total=new Date(year,month+1,0).getDate();
+ const cells=[];
+ for(let i=0;i<offset;i++)cells.push({date:new Date(year,month,1-offset+i),other:true});
+ for(let day=1;day<=total;day++)cells.push({date:new Date(year,month,day),other:false});
+ while(cells.length%7)cells.push({date:new Date(year,month+1,cells.length-offset-total+1),other:true});
+ return cells;
+}
+function calendarReminderPanel(){
+ const days=calendarReminderDays();
+ const labels=['จ.','อ.','พ.','พฤ.','ศ.','ส.','อา.'];
+ const cells=days.map(({date,other})=>{
+  const key=localCalendarDateKey(date),count=calendarReminders.filter(item=>localCalendarDateKey(item.remind_at)===key).length;
+  return '<button type="button" class="calendar-reminder-day '+(other?'other ':'')+(key===calendarSelectedDate?'selected ':'')+(key===todayISO()?'today':'')+'" data-reminder-day="'+key+'"><span>'+date.getDate()+'</span>'+(count?'<small>'+count+' รายการ</small>':'')+'</button>';
+ }).join('');
+ const selected=calendarReminders.filter(item=>localCalendarDateKey(item.remind_at)===calendarSelectedDate)
+  .sort((a,b)=>new Date(a.remind_at)-new Date(b.remind_at));
+ const rows=selected.map(item=>{
+  const owner=item.created_by===authUser.id;
+  const project=projects.find(p=>p.supabaseId===item.project_id);
+  const names=(item.recipients||[]).map(id=>projectMembers.find(m=>(m.supabaseUserId||m.id)===id)?.name).filter(Boolean);
+  return '<article class="calendar-reminder-row"><div class="calendar-reminder-time">'+new Date(item.remind_at).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',hour12:false})+'</div><div class="calendar-reminder-copy"><b>'+esc(item.title)+'</b>'+(item.details?'<p>'+esc(item.details)+'</p>':'')+'<small>'+(project?'โปรเจกต์: '+esc(project.name):'ส่วนตัว')+' · '+(owner?'สร้างโดยคุณ':'ผู้สร้าง: '+esc(projectMembers.find(m=>(m.supabaseUserId||m.id)===item.created_by)?.name||'สมาชิก'))+(names.length?' · ผู้รับ: '+esc(names.join(', ')):'')+'</small></div>'+(owner?'<div class="calendar-reminder-actions"><button type="button" class="text-button" data-edit-calendar-reminder="'+item.id+'">แก้ไข</button><button type="button" class="text-button danger-text" data-delete-calendar-reminder="'+item.id+'">ลบ</button></div>':'')+'</article>';
+ }).join('');
+ return '<section class="calendar-reminders-panel"><div class="calendar-reminders-heading"><div><div class="eyebrow">ปฏิทินแจ้งเตือน</div><h2>กำหนดการแจ้งเตือน</h2><p class="sub">แจ้งเตือนแยกจาก To-do และเลือกสมาชิกที่ต้องการให้เห็นได้</p></div><button type="button" class="btn primary" id="addCalendarReminder">＋ เพิ่มการแจ้งเตือน</button></div><div class="calendar-reminder-toolbar"><button type="button" class="btn" id="calendarReminderPrev">‹</button><strong>'+calendarViewDate.toLocaleDateString('th-TH',{month:'long',year:'numeric'})+'</strong><button type="button" class="btn" id="calendarReminderNext">›</button><button type="button" class="text-button" id="calendarReminderToday">วันนี้</button></div><div class="calendar-reminder-calendar"><div class="calendar-reminder-weekdays">'+labels.map(label=>'<span>'+label+'</span>').join('')+'</div><div class="calendar-reminder-days">'+cells+'</div></div><div class="calendar-reminder-day-heading"><h3>'+new Date(calendarSelectedDate+'T00:00:00').toLocaleDateString('th-TH',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+'</h3><span>'+selected.length+' รายการ</span></div><div class="calendar-reminder-list">'+(rows||'<div class="empty">วันนี้ยังไม่มีการแจ้งเตือน</div>')+'</div></section>';
+}
+function calendarRecipientMarkup(projectId,selectedIds=[]){
+ if(!projectId)return '<p class="theme-help">การแจ้งเตือนส่วนตัวจะแสดงให้คุณเห็นเท่านั้น</p>';
+ const project=projects.find(item=>item.supabaseId===projectId);
+ if(!project)return '<p class="theme-help">ไม่พบโปรเจกต์ที่เลือก</p>';
+ const members=projectMembersFor(project.id).filter(member=>{
+  const id=member.supabaseUserId||member.id;
+  return /^[0-9a-f-]{36}$/i.test(String(id))&&id!==authUser.id&&member.status!=='removed';
+ });
+ if(!members.length)return '<p class="theme-help">ไม่มีสมาชิกอื่นให้เลือก ผู้สร้างจะเห็นการแจ้งเตือนนี้</p>';
+ return '<div class="calendar-recipient-list">'+members.map(member=>{
+  const id=member.supabaseUserId||member.id;
+  return '<label class="calendar-recipient-option"><input type="checkbox" name="calendarRecipients" value="'+esc(id)+'" '+(selectedIds.includes(id)?'checked':'')+'><span>'+esc(member.name||member.email||'สมาชิก')+'</span></label>';
+ }).join('')+'</div><p class="theme-help">เฉพาะผู้สร้างและสมาชิกที่เลือกเท่านั้นที่จะเห็นและได้รับแจ้งเตือน</p>';
+}
+function openCalendarReminderEditor(reminder=null){
+ const projectOptions='<option value="">ส่วนตัว</option>'+projects.filter(p=>!p.deletedAt&&p.supabaseId).map(p=>'<option value="'+esc(p.supabaseId)+'">'+esc(p.name)+'</option>').join('');
+ const date=reminder?localCalendarDateKey(reminder.remind_at):calendarSelectedDate;
+ const time=reminder?new Date(reminder.remind_at).toLocaleTimeString('en-GB',{hour:'2-digit',minute:'2-digit',hour12:false}):'09:00';
+ const selectedProject=reminder?.project_id||'';
+ const selectedIds=(reminder?.recipients||[]).filter(id=>id!==authUser.id);
+ let modal=document.getElementById('calendarReminderModal');
+ if(!modal){modal=document.createElement('div');modal.id='calendarReminderModal';modal.className='modal-backdrop';document.body.appendChild(modal);}
+ modal.innerHTML='<form class="modal calendar-reminder-modal" id="calendarReminderForm"><h2>'+(reminder?'แก้ไขการแจ้งเตือน':'สร้างการแจ้งเตือน')+'</h2><p>รายการนี้ไม่ใช่ To-do และไม่มีสถานะความคืบหน้า</p><input type="hidden" name="id" value="'+esc(reminder?.id||'')+'"><div class="field"><label>หัวข้อ</label><input name="title" maxlength="160" required value="'+esc(reminder?.title||'')+'"></div><div class="field"><label>รายละเอียด</label><textarea name="details" rows="3">'+esc(reminder?.details||'')+'</textarea></div><div class="field"><label>ขอบเขต</label><select name="project">'+projectOptions+'</select></div><div class="calendar-reminder-recipient-field"><label>สมาชิกที่ได้รับแจ้งเตือน</label><div id="calendarReminderRecipients">'+calendarRecipientMarkup(selectedProject,selectedIds)+'</div></div><div class="calendar-reminder-datetime"><div class="field"><label>วันที่</label><input type="date" name="date" required value="'+date+'"></div><div class="field"><label>เวลา (24 ชั่วโมง)</label><input type="time" name="time" required value="'+time+'"></div></div><div class="form-actions"><button type="button" class="btn" data-calendar-reminder-close>ยกเลิก</button><button class="btn primary" type="submit">'+(reminder?'บันทึก':'สร้างการแจ้งเตือน')+'</button></div></form>';
+ modal.querySelector('[name="project"]').value=selectedProject;
+ modal.classList.add('open');
+ modal.querySelector('[name="project"]').onchange=event=>{modal.querySelector('#calendarReminderRecipients').innerHTML=calendarRecipientMarkup(event.target.value,[]);};
+ modal.querySelector('[data-calendar-reminder-close]').onclick=()=>modal.classList.remove('open');
+ modal.onclick=event=>{if(event.target===modal)modal.classList.remove('open');};
+ modal.querySelector('form').onsubmit=async event=>{
+  event.preventDefault();
+  const form=event.currentTarget,fd=new FormData(form),projectId=String(fd.get('project')||'')||null;
+  const localDate=String(fd.get('date')||''),localTime=String(fd.get('time')||'');
+  if(!fd.get('title')||!localDate||!validClock(localTime))return showNotice('กรุณากรอกหัวข้อ วันที่ และเวลาให้ถูกต้อง');
+  const recipientIds=projectId?[...form.querySelectorAll('input[name="calendarRecipients"]:checked')].map(input=>input.value):[];
+  const button=form.querySelector('button[type="submit"]');button.disabled=true;button.textContent='กำลังบันทึก...';
+  try{
+   const remindAt=new Date(localDate+'T'+localTime+':00').toISOString();
+   const {data,error}=await taskspaceSupabase.rpc('save_calendar_reminder',{
+    _reminder_id:String(fd.get('id')||'')||null,_project_id:projectId,_title:String(fd.get('title')).trim(),
+    _details:String(fd.get('details')||'').trim(),_remind_at:remindAt,_recipient_ids:recipientIds
+   });
+   if(error)throw error;
+   modal.classList.remove('open');await syncCalendarReminders();renderNotifications();
+   showNotice(reminder?'แก้ไขการแจ้งเตือนแล้ว':'สร้างการแจ้งเตือนแล้ว');
+  }catch(error){showNotice('บันทึกการแจ้งเตือนไม่สำเร็จ: '+error.message);button.disabled=false;button.textContent=reminder?'บันทึก':'สร้างการแจ้งเตือน';}
+ };
+}
+function bindCalendarReminderActions(){
+ $('#addCalendarReminder')?.addEventListener('click',()=>openCalendarReminderEditor());
+ $('#calendarReminderPrev')?.addEventListener('click',()=>{calendarViewDate=new Date(calendarViewDate.getFullYear(),calendarViewDate.getMonth()-1,1);renderNotifications();});
+ $('#calendarReminderNext')?.addEventListener('click',()=>{calendarViewDate=new Date(calendarViewDate.getFullYear(),calendarViewDate.getMonth()+1,1);renderNotifications();});
+ $('#calendarReminderToday')?.addEventListener('click',()=>{calendarViewDate=new Date();calendarSelectedDate=todayISO();renderNotifications();});
+ $$('[data-reminder-day]').forEach(button=>button.addEventListener('click',()=>{calendarSelectedDate=button.dataset.reminderDay;renderNotifications();}));
+ $$('[data-edit-calendar-reminder]').forEach(button=>button.addEventListener('click',()=>{const reminder=calendarReminders.find(item=>item.id===button.dataset.editCalendarReminder);if(reminder)openCalendarReminderEditor(reminder);}));
+ $$('[data-delete-calendar-reminder]').forEach(button=>button.addEventListener('click',()=>{const id=button.dataset.deleteCalendarReminder;askConfirm('ต้องการลบการแจ้งเตือนนี้ใช่ไหม?',async()=>{try{const {data,error}=await taskspaceSupabase.rpc('delete_calendar_reminder',{_reminder_id:id});if(error)throw error;if(!data)throw new Error('ไม่พบรายการหรือคุณไม่มีสิทธิ์ลบ');await syncCalendarReminders();renderNotifications();showNotice('ลบการแจ้งเตือนแล้ว');}catch(error){showNotice('ลบการแจ้งเตือนไม่สำเร็จ: '+error.message);}});}));
+}
 function renderNotifications(){
  const inviteCards=pendingProjectInvites.map(inv=>`<article class="notification-item project-invite-notification"><span class="notification-dot"></span><div><b>คำเชิญเข้าร่วมโปรเจกต์: ${esc(inv.projectName||'โปรเจกต์')}</b><p>${esc(inv.inviterName||'สมาชิก')} เชิญคุณเข้าร่วมในบทบาทสมาชิก</p><small>หมดอายุ ${new Date(inv.expires_at).toLocaleString('th-TH')}</small></div><button class="btn primary" data-accept-invite="${esc(inv.id)}">เข้าร่วม</button></article>`).join('');
  const pendingInviteKeys=new Set(pendingProjectInvites.map(inv=>'project-invite:'+inv.id));const ownNotifications=notifications.filter(n=>(!n.userEmail||n.userEmail===currentEmail())&&(!String(n.eventKey||'').startsWith('project-invite:')||!pendingInviteKeys.has(n.eventKey))).map(n=>`<article class="notification-item ${n.read?'read':''}"><span class="notification-dot"></span><div><b>${esc(n.title)}</b><p>${esc(n.body)}</p><small>${new Date(n.createdAt).toLocaleString('th-TH')}</small></div>${n.taskId?'<button class="text-button" data-go-task="'+n.taskId+'">เปิดงาน</button>':''}</article>`).join('');
- $('#app').innerHTML=navbar('notifications')+`<div class="layout"><main class="main"><div class="page-head"><div><div class="eyebrow">กิจกรรม</div><h1 class="page-title">การแจ้งเตือน</h1><p class="sub">แจ้งเตือนใน Taskspace และ Push ไปยังอุปกรณ์ที่ลงทะเบียน</p></div><div class="notification-actions"><button class="btn" id="enableBrowserNotifications">เปิด Push บนอุปกรณ์นี้</button><button class="btn" id="testPushNotification">ทดสอบ Push</button><button class="btn" id="readAll">อ่านทั้งหมด</button></div></div><div class="notification-list">${inviteCards}${ownNotifications||(!inviteCards?'<div class="empty">ยังไม่มีการแจ้งเตือน</div>':'')}</div></main></div>`;
- bindNav();$('#enableBrowserNotifications').onclick=enableBrowserNotifications;$('#testPushNotification').onclick=sendPushTestNotification;
- $$('#readAll').onclick=async()=>{notifications.filter(n=>!n.userEmail||n.userEmail===currentEmail()).forEach(n=>n.read=true);const {error}=await taskspaceSupabase.from('app_notifications').update({read_at:new Date().toISOString()}).eq('user_id',authUser.id).is('read_at',null);if(error)showNotice('อัปเดตสถานะอ่านไม่สำเร็จ: '+error.message);save();renderNotifications();};
+ $('#app').innerHTML=navbar('notifications')+`<div class="layout"><main class="main"><div class="page-head"><div><div class="eyebrow">กิจกรรม</div><h1 class="page-title">การแจ้งเตือน</h1><p class="sub">แจ้งเตือนใน Taskspace และ Push ไปยังอุปกรณ์ที่ลงทะเบียน</p></div><div class="notification-actions"><button class="btn" id="enableBrowserNotifications">เปิด Push บนอุปกรณ์นี้</button><button class="btn" id="testPushNotification">ทดสอบ Push</button><button class="btn" id="readAll">อ่านทั้งหมด</button></div></div>${calendarReminderPanel()}<section class="notifications-history"><h2>ประวัติการแจ้งเตือน</h2><div class="notification-list">${inviteCards}${ownNotifications||(!inviteCards?'<div class="empty">ยังไม่มีการแจ้งเตือน</div>':'')}</div></section></main></div>`;
+ bindNav();$('#enableBrowserNotifications').onclick=enableBrowserNotifications;$('#testPushNotification').onclick=sendPushTestNotification;bindCalendarReminderActions();
+ $('#readAll').onclick=async()=>{notifications.filter(n=>!n.userEmail||n.userEmail===currentEmail()).forEach(n=>n.read=true);const {error}=await taskspaceSupabase.from('app_notifications').update({read_at:new Date().toISOString()}).eq('user_id',authUser.id).is('read_at',null);if(error)showNotice('อัปเดตสถานะอ่านไม่สำเร็จ: '+error.message);save();renderNotifications();};
  $$('[data-accept-invite]').forEach(button=>button.onclick=async()=>{button.disabled=true;button.textContent='กำลังเข้าร่วม...';try{await callProjectInvitations({action:'accept_pending',invitationId:button.dataset.acceptInvite});await taskspaceSupabase.from('app_notifications').update({read_at:new Date().toISOString()}).eq('user_id',authUser.id).eq('event_key','project-invite:'+button.dataset.acceptInvite);pendingProjectInvites=pendingProjectInvites.filter(inv=>inv.id!==button.dataset.acceptInvite);await syncProjectsWithSupabase();for(const project of projects.filter(item=>!item.deletedAt&&item.supabaseId)){try{await syncProjectMembers(project,project.id);}catch(_){}}await syncTasksWithSupabase();startTaskRealtime();save();renderNotifications();showNotice('เข้าร่วมโปรเจกต์แล้ว');}catch(error){showNotice('เข้าร่วมไม่สำเร็จ: '+error.message);button.disabled=false;button.textContent='เข้าร่วม';}});
  $$('[data-go-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.goTask||String(x.supabaseId)===b.dataset.goTask);if(t)location.href='project.html?id='+t.projectId+'&task='+t.id;});
 }
@@ -930,7 +1030,7 @@ async function bootTaskspace(){
   try{await syncProjectMembers(project,project.id);}
   catch(memberError){console.error('Taskspace member sync failed:',memberError);}
  }));
- try{await syncTasksWithSupabase();await Promise.all([syncTaskNotificationPreferences(),syncAppNotifications()]);}
+ try{await syncTasksWithSupabase();await Promise.all([syncTaskNotificationPreferences(),syncAppNotifications(),syncCalendarReminders()]);}
  catch(taskSyncError){console.error('Taskspace task sync failed:',taskSyncError);showNotice('ซิงก์งานกับเซิร์ฟเวอร์ไม่สำเร็จ: '+taskSyncError.message);}
  startTaskRealtime();
  save();
