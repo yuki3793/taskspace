@@ -864,15 +864,13 @@ function openCalendarReminderEditor(reminder=null,forcedProjectId=null){
  const selectedIds=(reminder?.recipients||[]).filter(id=>id!==authUser.id);
  let modal=document.getElementById('calendarReminderModal');
  if(!modal){modal=document.createElement('div');modal.id='calendarReminderModal';modal.className='modal-backdrop';document.body.appendChild(modal);}
- modal.innerHTML='<form class="modal calendar-reminder-modal" id="calendarReminderForm"><h2>'+(reminder?'แก้ไขการแจ้งเตือน':'สร้างการแจ้งเตือน')+'</h2><p>รายการนี้ไม่ใช่ To-do และไม่มีสถานะความคืบหน้า</p><input type="hidden" name="id" value="'+esc(reminder?.id||'')+'"><div class="field"><label>หัวข้อ</label><input name="title" maxlength="160" required value="'+esc(reminder?.title||'')+'"></div><div class="field"><label>รายละเอียด</label><textarea name="details" rows="3">'+esc(reminder?.details||'')+'</textarea></div><div class="field"><label>ขอบเขต</label><select name="project" '+(forcedProjectId?'disabled':'')+'>'+projectOptions+'</select></div><div class="calendar-reminder-recipient-field"><label>สมาชิกที่ได้รับแจ้งเตือน</label><div id="calendarReminderRecipients">'+calendarRecipientMarkup(selectedProject,selectedIds)+'</div></div><div class="calendar-reminder-datetime"><div class="field"><label>วันที่</label><input type="date" name="date" required value="'+date+'"></div><div class="field"><label>เวลา (24 ชั่วโมง)</label><input type="time" name="time" required value="'+time+'"></div></div><div class="form-actions"><button type="button" class="btn" data-calendar-reminder-close>ยกเลิก</button><button class="btn primary" type="submit">'+(reminder?'บันทึก':'สร้างการแจ้งเตือน')+'</button></div></form>';
- modal.querySelector('[name="project"]').value=selectedProject;
+ modal.innerHTML='<form class="modal calendar-reminder-modal" id="calendarReminderForm"><h2>'+(reminder?'แก้ไขการแจ้งเตือน':'สร้างการแจ้งเตือน')+'</h2><p>รายการนี้ไม่ใช่ To-do และไม่มีสถานะความคืบหน้า</p><input type="hidden" name="id" value="'+esc(reminder?.id||'')+'"><div class="field"><label>หัวข้อ</label><input name="title" maxlength="160" required value="'+esc(reminder?.title||'')+'"></div><div class="field"><label>รายละเอียด</label><textarea name="details" rows="3">'+esc(reminder?.details||'')+'</textarea></div><div class="calendar-reminder-recipient-field"><label>สมาชิกที่ได้รับแจ้งเตือน</label><div id="calendarReminderRecipients">'+calendarRecipientMarkup(selectedProject,selectedIds)+'</div></div><div class="calendar-reminder-datetime"><div class="field"><label>วันที่</label><input type="date" name="date" required value="'+date+'"></div><div class="field"><label>เวลา (24 ชั่วโมง)</label><input type="text" name="time" required inputmode="numeric" maxlength="5" data-clock-entry placeholder="HH:MM" pattern="(?:[01]\\d|2[0-3]):[0-5]\\d" value="'+time+'"></div></div><div class="form-actions"><button type="button" class="btn" data-calendar-reminder-close>ยกเลิก</button><button class="btn primary" type="submit">'+(reminder?'บันทึก':'สร้างการแจ้งเตือน')+'</button></div></form>';
  modal.classList.add('open');
- modal.querySelector('[name="project"]').onchange=event=>{modal.querySelector('#calendarReminderRecipients').innerHTML=calendarRecipientMarkup(event.target.value,[]);};
  modal.querySelector('[data-calendar-reminder-close]').onclick=()=>modal.classList.remove('open');
  modal.onclick=event=>{if(event.target===modal)modal.classList.remove('open');};
  modal.querySelector('form').onsubmit=async event=>{
   event.preventDefault();
-  const form=event.currentTarget,fd=new FormData(form),projectId=forcedProjectId?(projects.find(p=>Number(p.id)===Number(forcedProjectId))?.supabaseId||null):(String(fd.get('project')||'')||null);
+  const form=event.currentTarget,fd=new FormData(form),projectId=projects.find(p=>Number(p.id)===Number(forcedProjectId))?.supabaseId||null;
   const localDate=String(fd.get('date')||''),localTime=String(fd.get('time')||'');
   if(!fd.get('title')||!localDate||!validClock(localTime))return showNotice('กรุณากรอกหัวข้อ วันที่ และเวลาให้ถูกต้อง');
   const recipientIds=projectId?[...form.querySelectorAll('input[name="calendarRecipients"]:checked')].map(input=>input.value):[];
@@ -890,12 +888,8 @@ function openCalendarReminderEditor(reminder=null,forcedProjectId=null){
  };
 }
 function bindCalendarReminderActions(projectLocalId=null){
- const rerender=()=>projectLocalId?renderProject():renderNotifications();
+ const rerender=()=>renderProject();
  $('#addCalendarReminder')?.addEventListener('click',()=>openCalendarReminderEditor(null,projectLocalId));
- $('#calendarReminderPrev')?.addEventListener('click',()=>{calendarViewDate=new Date(calendarViewDate.getFullYear(),calendarViewDate.getMonth()-1,1);rerender();});
- $('#calendarReminderNext')?.addEventListener('click',()=>{calendarViewDate=new Date(calendarViewDate.getFullYear(),calendarViewDate.getMonth()+1,1);rerender();});
- $('#calendarReminderToday')?.addEventListener('click',()=>{calendarViewDate=new Date();calendarSelectedDate=todayISO();rerender();});
- $$('[data-reminder-day]').forEach(button=>button.addEventListener('click',()=>{calendarSelectedDate=button.dataset.reminderDay;rerender();}));
  $$('[data-edit-calendar-reminder]').forEach(button=>button.addEventListener('click',()=>{const reminder=calendarReminders.find(item=>item.id===button.dataset.editCalendarReminder);if(reminder)openCalendarReminderEditor(reminder,projectLocalId);}));
  $$('[data-delete-calendar-reminder]').forEach(button=>button.addEventListener('click',()=>{const id=button.dataset.deleteCalendarReminder;askConfirm('ต้องการลบการแจ้งเตือนนี้ใช่ไหม?',async()=>{try{const {data,error}=await taskspaceSupabase.rpc('delete_calendar_reminder',{_reminder_id:id});if(error)throw error;if(!data)throw new Error('ไม่พบรายการหรือคุณไม่มีสิทธิ์ลบ');await syncCalendarReminders();rerender();showNotice('ลบการแจ้งเตือนแล้ว');}catch(error){showNotice('ลบการแจ้งเตือนไม่สำเร็จ: '+error.message);}});}));
 }
