@@ -732,7 +732,17 @@ function renderProject(){
  $$('[data-personal-time]').forEach(el=>el.onchange=()=>{const id=Number(el.dataset.personalTime);setMyTaskPref(id,'time',el.value);const task=tasks.find(item=>Number(item.id)===id);persistTaskNotificationPreference(task).catch(error=>showNotice('ซิงก์เวลาแจ้งเตือนไม่สำเร็จ: '+error.message));});
  $$('[data-reset-personal-time]').forEach(el=>el.onclick=()=>{const prefs=taskPreferences[currentEmail()]?.[el.dataset.resetPersonalTime];if(prefs)delete prefs.time;save();showDayTasks(selectedDay);});
 }
-function showDayTasks(date){selectedDay=date;const list=visibleTasks.filter(t=>t.date<=selectedDay&&t.deadline>=selectedDay);$('#dayTitle').textContent='งานวันที่ '+formatDate(selectedDay);$('#dayTasks').innerHTML=list.map(t=>taskDetailCard(t)).join('')||'<div class="empty">ไม่มีงานในวันนี้</div>';showModalStep('dayModal');bindDayTaskActions();}
+function showDayTasks(date){
+ selectedDay=date;
+ const list=visibleTasks.filter(t=>t.date<=selectedDay&&t.deadline>=selectedDay);
+ const reminders=calendarReminders.filter(item=>item.project_id===project.supabaseId&&localCalendarDateKey(item.remind_at)===selectedDay).sort((a,b)=>new Date(a.remind_at)-new Date(b.remind_at));
+ const taskSection='<section class="day-agenda-section"><h3>งาน <span>'+list.length+'</span></h3>'+(list.map(t=>taskDetailCard(t)).join('')||'<div class="empty">ไม่มีงานในวันนี้</div>')+'</section>';
+ const reminderSection='<section class="day-agenda-section day-reminder-agenda"><h3>การแจ้งเตือน <span>'+reminders.length+'</span></h3>'+(reminders.map(item=>{const owner=item.created_by===authUser?.id;return '<article class="day-reminder-card"><div class="day-reminder-time">'+new Date(item.remind_at).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',hour12:false})+'</div><div class="day-reminder-content"><b>'+esc(item.title)+'</b>'+(item.details?'<p>'+esc(item.details)+'</p>':'')+'<small>'+(owner?'สร้างโดยคุณ':'สร้างโดยสมาชิก')+'</small></div>'+(owner?'<button type="button" class="btn small" data-edit-day-reminder="'+esc(item.id)+'">ดู / แก้ไข</button>':'<span class="day-reminder-readonly">ดูรายละเอียด</span>')+'</article>';}).join('')||'<div class="empty">ไม่มีการแจ้งเตือนในวันนี้</div>')+'</section>';
+ $('#dayTitle').textContent='รายการวันที่ '+formatDate(selectedDay);
+ $('#dayTasks').innerHTML='<div class="day-agenda">'+taskSection+reminderSection+'</div>';
+ showModalStep('dayModal');bindDayTaskActions();
+ $('[data-edit-day-reminder]').forEach(button=>button.onclick=()=>{const item=calendarReminders.find(reminder=>reminder.id===button.dataset.editDayReminder);if(item)openCalendarReminderEditor(item,id);});
+}
   $('#closeDay').onclick=()=>closeModalStep('dayModal',false);
  // Delegate calendar and create-task clicks from the stable app root.
  $('#app').onclick=event=>{
@@ -872,7 +882,7 @@ function openCalendarReminderEditor(reminder=null,forcedProjectId=null){
  modal.innerHTML='<form class="modal calendar-reminder-modal" id="calendarReminderForm"><h2>'+(reminder?'แก้ไขการแจ้งเตือน':'สร้างการแจ้งเตือน')+'</h2><p>รายการนี้ไม่ใช่ To-do และไม่มีสถานะความคืบหน้า</p><input type="hidden" name="id" value="'+esc(reminder?.id||'')+'"><div class="field"><label>ชื่อ</label><input name="title" maxlength="160" required value="'+esc(reminder?.title||'')+'"></div><div class="field"><label>คำอธิบาย</label><textarea name="details" rows="3">'+esc(reminder?.details||'')+'</textarea></div><div class="calendar-reminder-recipient-field"><label>สมาชิกที่ได้รับแจ้งเตือน</label><div id="calendarReminderRecipients">'+calendarRecipientMarkup(selectedProject,selectedIds)+'</div></div><div class="calendar-reminder-datetime"><div class="field"><label>วันที่</label><input type="date" name="date" required value="'+date+'"></div><div class="field"><label>เวลา (24 ชั่วโมง)</label><input type="text" name="time" required inputmode="numeric" maxlength="5" data-clock-entry placeholder="HH:MM" pattern="(?:[01]\\d|2[0-3]):[0-5]\\d" value="'+time+'"></div></div><div class="form-actions">'+(reminder?'<button type="button" class="btn danger-outline" data-delete-current-calendar-reminder>ลบ</button>':'')+'<button type="button" class="btn" data-calendar-reminder-close>ยกเลิก</button><button class="btn primary" type="submit">'+(reminder?'บันทึก':'สร้างการแจ้งเตือน')+'</button></div></form>';
  modal.classList.add('open');
  modal.querySelector('[data-calendar-reminder-close]').onclick=()=>modal.classList.remove('open');
- modal.querySelector('[data-delete-current-calendar-reminder]')?.addEventListener('click',()=>askConfirm('ต้องการลบการแจ้งเตือนนี้ใช่ไหม?',async()=>{try{const {data,error}=await taskspaceSupabase.rpc('delete_calendar_reminder',{_reminder_id:reminder.id});if(error)throw error;if(!data)throw new Error('ไม่พบรายการหรือคุณไม่มีสิทธิ์ลบ');modal.classList.remove('open');calendarReminders=calendarReminders.filter(item=>item.id!==reminder.id);renderProject();try{await syncCalendarReminders();renderProject();showNotice('ลบการแจ้งเตือนแล้ว');}catch(syncError){console.error('Reminder deleted but refresh failed:',syncError);showNotice('ลบแล้ว แต่โหลดปฏิทินล่าสุดไม่สำเร็จ: '+syncError.message);}}catch(error){showNotice('ลบการแจ้งเตือนไม่สำเร็จ: '+error.message);}}));
+ modal.querySelector('[data-delete-current-calendar-reminder]')?.addEventListener('click',()=>askConfirm('ต้องการลบการแจ้งเตือนนี้ใช่ไหม?',async()=>{try{const {data,error}=await taskspaceSupabase.rpc('delete_calendar_reminder',{_reminder_id:reminder.id});if(error)throw error;if(!data)throw new Error('ไม่พบรายการหรือคุณไม่มีสิทธิ์ลบ');modal.classList.remove('open');calendarReminders=calendarReminders.filter(item=>item.id!==reminder.id);renderProject();try{await syncCalendarReminders();renderProject();document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();showNotice('ลบการแจ้งเตือนแล้ว');}catch(syncError){console.error('Reminder deleted but refresh failed:',syncError);showNotice('ลบแล้ว แต่โหลดปฏิทินล่าสุดไม่สำเร็จ: '+syncError.message);}}catch(error){showNotice('ลบการแจ้งเตือนไม่สำเร็จ: '+error.message);}}));
  modal.onclick=event=>{if(event.target===modal)modal.classList.remove('open');};
  modal.querySelector('form').onsubmit=async event=>{
   event.preventDefault();
@@ -894,7 +904,7 @@ function openCalendarReminderEditor(reminder=null,forcedProjectId=null){
    calendarReminders=[...calendarReminders.filter(item=>item.id!==savedId),optimisticReminder].sort((a,b)=>new Date(a.remind_at)-new Date(b.remind_at));
    modal.classList.remove('open');
    renderProject();
-   try{await syncCalendarReminders();renderProject();showNotice(reminder?'แก้ไขการแจ้งเตือนแล้ว':'สร้างการแจ้งเตือนแล้ว');}
+   try{await syncCalendarReminders();renderProject();document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();showNotice(reminder?'แก้ไขการแจ้งเตือนแล้ว':'สร้างการแจ้งเตือนแล้ว');}
    catch(syncError){console.error('Reminder saved but refresh failed:',syncError);showNotice('บันทึกแล้ว แต่โหลดปฏิทินล่าสุดไม่สำเร็จ: '+syncError.message);}
   }catch(error){showNotice('บันทึกการแจ้งเตือนไม่สำเร็จ: '+error.message);button.disabled=false;button.textContent=reminder?'บันทึก':'สร้างการแจ้งเตือน';}
  };
