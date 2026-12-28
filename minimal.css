@@ -244,3 +244,12 @@ button.mini-icon.delete-action{width:32px;height:32px;min-height:32px;padding:0!
 .project-page-head .back-home{grid-area:back;justify-self:start;}
 @media(max-width:760px){.project-page-head{grid-template-columns:minmax(0,1fr) auto;gap:10px!important;}.project-page-head .project-heading{align-self:center;}.project-page-head .project-heading .page-title{font-size:clamp(1.15rem,4vw,1.55rem);}.project-page-head .project-actions{flex-wrap:wrap;max-width:48vw;justify-content:flex-end;}.project-page-head .project-actions .btn{font-size:.78rem;padding:7px 9px!important;}}
 @media(max-width:520px){.project-page-head{grid-template-columns:minmax(0,1fr);grid-template-areas:"heading" "actions" "back";}.project-page-head .project-actions{max-width:none;justify-content:flex-start;}}
+
+/* A task-row X is a quiet icon control, not a red destructive button. */
+.task-side-item .task-row-remove,.task-side-item button.task-row-remove{background:transparent!important;color:var(--minimal-muted)!important;border:0!important;box-shadow:none!important;border-radius:6px!important;padding:0!important;width:28px!important;height:28px!important;min-height:28px!important;font-size:20px!important;font-weight:500!important;}
+.task-side-item .task-row-remove:hover{background:var(--minimal-surface-soft)!important;color:var(--minimal-text)!important;}
+.task-side-item .task-row-remove:focus-visible{outline:2px solid var(--minimal-border)!important;outline-offset:2px;}
+.reminder-edit-actions{display:flex;align-items:center;justify-content:flex-end;gap:18px!important;margin-top:26px!important;padding-top:18px!important;border-top:1px solid var(--minimal-border);}
+.reminder-edit-actions .reminder-dismiss{background:#e5e7eb!important;color:#4b5563!important;border:1px solid #d1d5db!important;border-radius:8px;padding:8px 12px!important;}
+.reminder-edit-actions .reminder-dismiss:hover{background:#d1d5db!important;color:#374151!important;}
+.reminder-edit-actions .reminder-dismiss:disabled{opacity:.75;cursor:default;}
