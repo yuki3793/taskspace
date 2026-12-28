@@ -1,4 +1,5 @@
-const { one: $, all: $$ } = window.TaskspaceDOM;
+// $ selects one element; $ selects a collection. Use $ for every .forEach binding.
+const { one: $, all: $ } = window.TaskspaceDOM;
 
 let activeStorageScope=sessionStorage.getItem('ts_auth_scope')||'guest';
 const scopedStorageKey=key=>'taskspace:'+activeStorageScope+':'+key;
