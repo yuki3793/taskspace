@@ -214,3 +214,12 @@ input:focus,select:focus,textarea:focus{outline:3px solid color-mix(in srgb,var(
 .notification-dismiss:hover{color:var(--minimal-text)!important;}
 @media(max-width:760px){.calendar-grid{grid-template-rows:repeat(6,minmax(86px,1fr));}.day{min-height:0;}.calendar-year-grid{grid-template-columns:repeat(3,minmax(0,1fr));}.calendar-year-month{min-height:98px;padding:10px;}}
 @media(max-width:420px){.calendar-year-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.calendar-year-summary{align-items:flex-start;flex-direction:column;gap:2px;}}
+
+
+/* Per-user reminder dismissal controls in project calendars. */
+.calendar-reminder-actions{display:flex;align-items:center;justify-content:flex-end;gap:8px;flex-wrap:wrap;}
+.reminder-dismiss{color:var(--minimal-muted)!important;border:1px solid var(--minimal-border)!important;border-radius:7px;padding:6px 9px!important;background:var(--minimal-surface-soft)!important;white-space:nowrap;}
+.reminder-dismiss:hover{color:var(--minimal-text)!important;background:var(--minimal-surface)!important;}
+.day-reminder-actions{display:flex;flex-direction:column;align-items:flex-end;gap:6px;flex:0 0 auto;}
+.day-reminder-actions .btn{margin:0!important;}
+@media(max-width:560px){.day-reminder-actions{width:100%;margin-left:56px;flex-direction:row;justify-content:flex-start;align-items:center;}.calendar-reminder-actions{width:100%;justify-content:flex-start;padding-left:62px;}}
