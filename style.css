@@ -441,3 +441,204 @@ a{color:inherit;text-decoration:none}button,input,textarea,select{font:inherit}b
 .notification-test-card .notification-test-actions{display:flex;align-items:center;gap:14px;flex-wrap:wrap;margin:14px 0 8px}
 .notification-test-card #minuteNotificationTestStatus{margin:0}
 @media(max-width:520px){.notification-test-card .notification-test-actions{align-items:stretch;flex-direction:column}.notification-test-card .notification-test-actions .btn{width:100%}}
+
+
+/* Destructive actions: consistent red treatment and deliberate separation. */
+button.danger-text,
+button.danger-outline,
+button.task-delete-link,
+button[id^="delete"],
+button[data-delete-task],
+button[data-delete-project],
+button[data-delete-calendar-reminder],
+button[data-delete-current-calendar-reminder],
+button[data-revoke-link],
+button[data-revoke-invitation]{
+  color:#fff!important;
+  background:#c62828!important;
+  border:1px solid #b71c1c!important;
+  border-radius:8px;
+  font-weight:650;
+  text-decoration:none;
+  padding:8px 12px;
+  min-height:36px;
+}
+button.danger-text:hover,
+button.danger-outline:hover,
+button.task-delete-link:hover,
+button[id^="delete"]:hover,
+button[data-delete-task]:hover,
+button[data-delete-project]:hover,
+button[data-delete-calendar-reminder]:hover,
+button[data-delete-current-calendar-reminder]:hover,
+button[data-revoke-link]:hover,
+button[data-revoke-invitation]:hover{background:#a91f1f!important;border-color:#8f1919!important;}
+button.danger-text:focus-visible,
+button.danger-outline:focus-visible,
+button.task-delete-link:focus-visible,
+button[id^="delete"]:focus-visible,
+button[data-delete-task]:focus-visible,
+button[data-delete-project]:focus-visible,
+button[data-delete-calendar-reminder]:focus-visible,
+button[data-delete-current-calendar-reminder]:focus-visible{outline:3px solid #ef9a9a;outline-offset:3px;}
+.task-form-actions{display:flex!important;justify-content:space-between!important;align-items:center;gap:12px!important;}
+.task-form-actions #saveTaskBtn{margin-left:auto;}
+.task-danger-zone{display:flex;justify-content:flex-end;margin-top:24px;padding-top:18px;border-top:1px solid var(--line,#e5e7eb);}
+.task-danger-zone .task-delete-link{min-width:150px;}
+#deleteProject{min-width:150px;}
+button.mini-icon.danger-text{width:32px;height:32px;min-height:32px;padding:0;display:inline-grid;place-items:center;font-size:18px;}
+@media(max-width:600px){.task-danger-zone{margin-top:22px;padding-top:16px}.task-danger-zone .task-delete-link{width:100%}.task-form-actions{display:grid!important;grid-template-columns:1fr 1fr!important}.task-form-actions #saveTaskBtn{margin:0;width:100%}}
+
+
+/* Month calendar: enforce square day cells and clip overflow without compressing rows. */
+.calendar-grid{
+  box-sizing:border-box;
+  width:100%;
+  aspect-ratio:7 / 6;
+  grid-template-rows:repeat(6,minmax(0,1fr));
+  min-height:0;
+}
+.calendar-grid .day{
+  box-sizing:border-box;
+  min-height:0;
+  height:100%;
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+  padding:6px 5px;
+}
+.calendar-grid .day-head{
+  flex:0 0 auto;
+  min-width:0;
+  overflow:hidden;
+}
+.calendar-grid .day-events{
+  flex:1 1 auto;
+  min-height:0;
+  overflow:hidden;
+  display:flex;
+  flex-direction:column;
+  gap:3px;
+}
+.calendar-grid .day-events > *{
+  box-sizing:border-box;
+  flex:0 0 19px;
+  min-height:19px;
+  max-height:19px;
+  min-width:0;
+}
+.calendar-grid .event-segment,
+.calendar-grid .project-reminder-event{
+  overflow:hidden;
+  white-space:nowrap;
+  text-overflow:ellipsis;
+}
+.calendar-grid .project-reminder-event{
+  display:block;
+  width:100%;
+  height:19px;
+  line-height:19px;
+  padding:0 5px;
+  border:0;
+  border-radius:4px;
+  background:#fff0cf;
+  color:#76500b;
+  text-align:left;
+  font:600 10px/19px 'IBM Plex Sans Thai',sans-serif;
+  cursor:pointer;
+}
+@media(max-width:520px){
+  .calendar-grid .day{padding:3px 2px}
+  .calendar-grid .day-head{min-height:18px;margin:0 0 2px}
+  .calendar-grid .day-count,
+  .calendar-grid .day-reminder-count{display:none}
+  .calendar-grid .day-events{gap:2px}
+  .calendar-grid .day-events > *{
+    flex-basis:15px;
+    min-height:15px;
+    max-height:15px;
+  }
+  .calendar-grid .event-segment,
+  .calendar-grid .project-reminder-event{
+    height:15px;
+    line-height:15px;
+    font-size:8px;
+    padding:0 2px;
+  }
+}
+
+
+/* Calendar fills its original page column; day cells remain square. */
+.calendar{
+  width:100%;
+  max-width:none;
+  margin:0;
+}
+.calendar-grid{
+  width:100%;
+  aspect-ratio:7 / 6;
+  grid-template-rows:repeat(6,minmax(0,1fr));
+}
+.calendar-grid .day{
+  min-width:0;
+  min-height:0;
+  height:100%;
+}
+
+/* Compact, consistent project cards on the home page. */
+.project-grid{gap:12px;align-items:stretch}
+.project-card{
+  display:flex;
+  flex-direction:column;
+  min-width:0;
+  padding:15px;
+  border-radius:13px;
+  background:var(--surface);
+}
+.project-card .card-top{min-height:22px}
+.project-card h3{
+  margin:7px 0 3px;
+  font-size:16px;
+  line-height:1.35;
+  overflow-wrap:anywhere;
+}
+.project-card p{
+  min-height:0;
+  margin:0;
+  line-height:1.45;
+  font-size:13px;
+  display:-webkit-box;
+  -webkit-box-orient:vertical;
+  -webkit-line-clamp:2;
+  overflow:hidden;
+}
+.project-card>a{display:block;min-width:0}
+.project-mini-progress{margin-top:11px}
+.project-mini-progress>div:first-child{margin-bottom:4px}
+.project-mini-progress .progress-track{height:6px}
+.project-mini-progress small{display:block;margin-top:4px}
+.project-card .card-foot{
+  gap:10px;
+  margin-top:auto;
+  padding-top:11px;
+  font-size:11px;
+  line-height:1.4;
+  align-items:flex-end;
+}
+.project-card .card-foot>span{min-width:0;overflow-wrap:anywhere}
+.project-card .card-foot>a{flex:none;font-weight:650}
+@media(max-width:850px){
+  .project-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
+@media(max-width:560px){
+  .project-grid{grid-template-columns:1fr;gap:10px}
+  .project-card{padding:14px}
+}
+
+/* Notification actions */
+.notification-item{flex-wrap:wrap}
+.notification-copy{flex:1;min-width:180px}
+.notification-item-actions{display:flex;align-items:center;justify-content:flex-end;gap:12px;flex-wrap:wrap;margin-left:auto}
+.notification-item.read .notification-dot{background:#aab3c0}
+.notification-read-action{font-weight:600}
+@media(max-width:650px){.notification-item-actions{width:100%;justify-content:flex-start;margin-left:21px}}
