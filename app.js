@@ -771,16 +771,15 @@ function showDayTasks(date){
  });
 }
   $('#closeDay').onclick=()=>closeModalStep('dayModal',false);
+ // Bind reminder actions directly so they do not depend on delegated bubbling through #app.
+ $('#addProjectReminder').onclick=event=>{event.preventDefault();if(!project.supabaseId){showNotice('โปรเจกต์นี้ยังไม่พร้อมสร้างการแจ้งเตือน');return;}calendarSelectedDate=todayISO();openCalendarReminderEditor(null,id);};
+ $('#addDayReminder').onclick=event=>{event.preventDefault();if(!project.supabaseId){showNotice('โปรเจกต์นี้ยังไม่พร้อมสร้างการแจ้งเตือน');return;}calendarSelectedDate=selectedDay;openCalendarReminderEditor(null,id);};
  // Delegate calendar and create-task clicks from the stable app root.
  $('#app').onclick=event=>{
   const createButton=event.target.closest?.('#newTask');
   if(createButton){event.preventDefault();refreshProjectActionContext();if(!isProjectManager(id)){showNotice('เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้นที่เพิ่ม To-do ได้');return;}openCreate();return;}
   const addDayButton=event.target.closest?.('#addDayTask');
   if(addDayButton){event.preventDefault();refreshProjectActionContext();if(!isProjectManager(id)){showNotice('เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้นที่เพิ่ม To-do ได้');return;}openCreate(selectedDay);return;}
-  const addProjectReminderButton=event.target.closest?.('#addProjectReminder');
-  if(addProjectReminderButton){event.preventDefault();if(!project.supabaseId){showNotice('โปรเจกต์นี้ยังไม่พร้อมสร้างการแจ้งเตือน');return;}calendarSelectedDate=todayISO();openCalendarReminderEditor(null,id);return;}
-  const addDayReminderButton=event.target.closest?.('#addDayReminder');
-  if(addDayReminderButton){event.preventDefault();if(!project.supabaseId){showNotice('โปรเจกต์นี้ยังไม่พร้อมสร้างการแจ้งเตือน');return;}calendarSelectedDate=selectedDay;openCalendarReminderEditor(null,id);return;}
   const reminderChip=event.target.closest?.('[data-calendar-reminder-chip]');
   if(reminderChip){event.preventDefault();event.stopPropagation();const reminder=calendarReminders.find(item=>item.id===reminderChip.dataset.calendarReminderChip);if(reminder?.created_by===authUser?.id){openCalendarReminderEditor(reminder,id);}else if(reminder){showDayTasks(localCalendarDateKey(reminder.remind_at));}return;}
  };
