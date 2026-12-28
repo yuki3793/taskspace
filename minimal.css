@@ -115,3 +115,30 @@ input:focus,select:focus,textarea:focus{outline:3px solid color-mix(in srgb,var(
  .calendar-reminder-actions{width:100%;padding-left:62px}
  .calendar-recipient-list{grid-template-columns:1fr}
 }
+
+
+/* Project calendar: align its visual language with the reminder calendar. */
+.calendar{border:1px solid var(--minimal-border);border-radius:12px;overflow:hidden;background:var(--minimal-surface)}
+.weekdays{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));background:var(--minimal-surface-soft)}
+.weekdays div{padding:10px 4px;text-align:center;color:var(--minimal-muted);font-size:.8rem;background:var(--minimal-surface-soft);border-bottom:1px solid var(--minimal-border)}
+.calendar-grid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}
+.day{min-height:106px;padding:8px;border-right:1px solid var(--minimal-border);border-bottom:1px solid var(--minimal-border);background:transparent;color:var(--minimal-text);cursor:pointer;min-width:0}
+.day:nth-child(7n){border-right:0}
+.day:hover{background:var(--minimal-surface-soft)}
+.day.other{background:transparent;color:var(--minimal-muted);opacity:.48}
+.day.today .day-num{background:var(--minimal-accent);color:#fff}
+.day-head{display:flex;align-items:center;gap:5px;flex-wrap:wrap}
+.day-num{width:25px;height:25px;border-radius:50%;display:grid;place-items:center;font-size:.78rem;margin:0 2px 5px 0}
+.day-count,.day-reminder-count{font-size:.64rem;color:var(--minimal-muted);white-space:nowrap}
+.day-reminder-count{color:var(--minimal-accent)}
+.day-events{display:flex;flex-direction:column;gap:3px;min-width:0}
+.project-reminder-event{display:block;width:100%;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-align:left;border:0;border-radius:5px;padding:3px 5px;background:color-mix(in srgb,var(--minimal-accent) 13%,transparent);color:var(--minimal-accent);font-size:.68rem;cursor:pointer}
+.project-reminder-event:hover{background:color-mix(in srgb,var(--minimal-accent) 21%,transparent)}
+.event-segment{border-radius:5px;padding:3px 5px;margin:0;font-size:.68rem;min-width:0}
+@media(max-width:640px){
+ .day{min-height:78px;padding:5px 3px}
+ .day-num{width:22px;height:22px;font-size:.72rem}
+ .day-count,.day-reminder-count{font-size:.55rem}
+ .project-reminder-event{font-size:.56rem;padding:3px 2px}
+ .weekdays div{font-size:.68rem;padding:8px 2px}
+}
