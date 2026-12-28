@@ -5,8 +5,8 @@
     return;
   }
   window.taskspaceSupabase=window.supabase.createClient(
-    'https://vyzaxbkmisdchidaoolp.supabase.co',
-    'sb_publishable_qh6V-ON6QOAqQ9SAnZuUDw_dZ9kcFE_',
+    'https://trydszsczfelnjskmvms.supabase.co',
+    'sb_publishable_gYSuzLqXB9TAmEyCSmYRjQ_gWGs8MFl',
     {auth:{autoRefreshToken:true,persistSession:true,detectSessionInUrl:true}}
   );
 })();
