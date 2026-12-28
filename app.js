@@ -753,6 +753,17 @@ function showDayTasks(date){
  $('#dayTitle').textContent='รายการวันที่ '+formatDate(selectedDay);
  $('#dayTasks').innerHTML='<div class="day-agenda">'+taskSection+reminderSection+'</div>';
  showModalStep('dayModal');bindDayTaskActions();
+ $('[data-view-day-reminder]').forEach(button=>button.onclick=()=>{
+  const item=calendarReminders.find(reminder=>reminder.id===button.dataset.viewDayReminder);
+  if(!item)return;
+  if(item.created_by===authUser?.id){openCalendarReminderEditor(item,id);return;}
+  let viewer=document.getElementById('calendarReminderViewModal');
+  if(!viewer){viewer=document.createElement('div');viewer.id='calendarReminderViewModal';viewer.className='modal-backdrop';document.body.appendChild(viewer);}
+  viewer.innerHTML='<section class="modal calendar-reminder-modal"><h2>'+esc(item.title)+'</h2><p>'+esc(item.details||'ไม่มีคำอธิบาย')+'</p><p><b>วันที่:</b> '+formatDate(localCalendarDateKey(item.remind_at))+'</p><p><b>เวลา:</b> '+new Date(item.remind_at).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',hour12:false})+'</p><p class="theme-help">คุณเป็นผู้รับแจ้งเตือน จึงดูรายละเอียดได้ แต่แก้ไขรายการนี้ไม่ได้</p><div class="form-actions"><button type="button" class="btn" data-close-reminder-view>ปิด</button></div></section>';
+  viewer.classList.add('open');
+  viewer.querySelector('[data-close-reminder-view]').onclick=()=>viewer.classList.remove('open');
+  viewer.onclick=event=>{if(event.target===viewer)viewer.classList.remove('open');};
+ });
 }
   $('#closeDay').onclick=()=>closeModalStep('dayModal',false);
  // Delegate calendar and create-task clicks from the stable app root.
@@ -1066,12 +1077,21 @@ async function bootTaskspace(){
    throw projectSyncError||new Error('รับคำเชิญแล้ว แต่ไม่สามารถโหลดข้อมูลโปรเจกต์ได้');
   }catch(inviteError){showNotice('รับคำเชิญไม่สำเร็จ: '+inviteError.message);}
  }
- await Promise.all(projects.filter(item=>!item.deletedAt&&item.supabaseId).map(async project=>{
+ const activeProjects=projects.filter(item=>!item.deletedAt&&item.supabaseId);
+ const selectedProject=page==='project'?activeProjects.find(item=>Number(item.id)===Number(entryParams.get('id'))):null;
+ const memberProjects=page==='project'?(selectedProject?[selectedProject]:[]):activeProjects;
+ const memberSync=Promise.all(memberProjects.map(async project=>{
   try{await syncProjectMembers(project,project.id);}
   catch(memberError){console.error('Taskspace member sync failed:',memberError);}
  }));
- try{await syncTasksWithSupabase();await Promise.all([syncTaskNotificationPreferences(),syncAppNotifications(),syncCalendarReminders()]);}
- catch(taskSyncError){console.error('Taskspace task sync failed:',taskSyncError);showNotice('ซิงก์งานกับเซิร์ฟเวอร์ไม่สำเร็จ: '+taskSyncError.message);}
+ try{
+  await Promise.all([syncTasksWithSupabase(),syncAppNotifications(),syncCalendarReminders(),memberSync]);
+  await syncTaskNotificationPreferences();
+ }catch(taskSyncError){console.error('Taskspace task sync failed:',taskSyncError);showNotice('ซิงก์ข้อมูลบางส่วนไม่สำเร็จ ข้อมูลที่โหลดได้ยังใช้งานต่อได้: '+taskSyncError.message);}
+ if(page==='home'){
+  // Home displays every project, so load the remaining member lists after the critical project data.
+  Promise.all(activeProjects.filter(project=>!memberProjects.includes(project)).map(project=>syncProjectMembers(project,project.id).catch(error=>console.warn('Background member sync failed:',error)))).then(()=>{if(document.body.dataset.page==='home')renderHome();});
+ }
  startTaskRealtime();
  save();
  restoreGrantedPushSubscription().catch(error=>console.warn('Push subscription restore failed:',error));
