@@ -192,3 +192,25 @@ input:focus,select:focus,textarea:focus{outline:3px solid color-mix(in srgb,var(
  .day-reminder-content{flex:1 1 calc(100% - 60px)}
  .day-reminder-card .btn{margin-left:56px}
 }
+
+
+/* Equal-height project calendar cells and annual workload overview. */
+.calendar-grid{grid-auto-rows:minmax(112px,1fr);}
+.day{height:100%;min-height:0;overflow:hidden;display:flex;flex-direction:column;}
+.day-events{flex:1;min-height:0;overflow:hidden;}
+.calendar-year-overview{padding:18px;border:1px solid var(--minimal-border);border-radius:16px;background:var(--minimal-surface);}
+.calendar-year-summary{display:flex;align-items:baseline;gap:12px;margin-bottom:18px;}
+.calendar-year-summary strong{font-size:1.5rem;letter-spacing:-.5px;}
+.calendar-year-summary span,.calendar-year-note{color:var(--minimal-muted);font-size:.82rem;}
+.calendar-year-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;}
+.calendar-year-month{position:relative;display:flex;flex-direction:column;align-items:flex-start;gap:3px;min-width:0;min-height:112px;padding:14px;border:1px solid var(--minimal-border);border-radius:12px;background:var(--minimal-surface-soft);color:var(--minimal-text);text-align:left;overflow:hidden;}
+.calendar-year-month:hover,.calendar-year-month.active{border-color:var(--minimal-accent);background:var(--minimal-accent-soft);}
+.calendar-year-month>span{font-size:.85rem;color:var(--minimal-muted);}
+.calendar-year-month>strong{font-size:1.65rem;line-height:1.2;font-variant-numeric:tabular-nums;}
+.calendar-year-month>small{font-size:.72rem;color:var(--minimal-muted);}
+.calendar-year-month>i{position:absolute;left:0;bottom:0;width:var(--month-load);height:4px;background:var(--minimal-accent);border-radius:0 4px 4px 0;}
+.calendar-year-note{margin:14px 0 0;}
+.notification-dismiss{color:var(--minimal-muted)!important;white-space:nowrap;}
+.notification-dismiss:hover{color:var(--minimal-text)!important;}
+@media(max-width:760px){.calendar-grid{grid-auto-rows:minmax(86px,1fr);}.day{min-height:0;}.calendar-year-grid{grid-template-columns:repeat(3,minmax(0,1fr));}.calendar-year-month{min-height:98px;padding:10px;}}
+@media(max-width:420px){.calendar-year-grid{grid-template-columns:repeat(2,minmax(0,1fr));}.calendar-year-summary{align-items:flex-start;flex-direction:column;gap:2px;}}
