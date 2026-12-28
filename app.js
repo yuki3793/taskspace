@@ -251,26 +251,22 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
   .in('project_id',projectIds).is('deleted_at',null).order('created_at');
  if(taskError)throw taskError;
  const taskIds=(remoteTasks||[]).map(task=>task.id);
- let participantRows=[],progressRows=[];
+ let participantRows=[];
  if(taskIds.length){
-  const [participants,progress]=await Promise.all([
-   taskspaceSupabase.from('task_participants').select('task_id,user_id,roles').in('task_id',taskIds),
-   taskspaceSupabase.from('task_progress').select('task_id,user_id,progress,updated_at').in('task_id',taskIds)
-  ]);
-  if(participants.error)throw participants.error;
-  if(progress.error)throw progress.error;
-  participantRows=participants.data||[];
-  progressRows=progress.data||[];
+  const {data,error}=await taskspaceSupabase.from('task_participants')
+   .select('task_id,user_id,roles,progress,progress_updated_at').in('task_id',taskIds);
+  if(error)throw error;
+  participantRows=data||[];
  }
  const participantsByTask=new Map(),progressByTask=new Map();
  participantRows.forEach(row=>{
   if(!participantsByTask.has(row.task_id))participantsByTask.set(row.task_id,[]);
   participantsByTask.get(row.task_id).push(row);
- });
- progressRows.forEach(row=>{
-  if(!progressByTask.has(row.task_id))progressByTask.set(row.task_id,{});
   const email=maps.userToEmail.get(row.user_id);
-  if(email)progressByTask.get(row.task_id)[email]=Number(row.progress);
+  if(email){
+   if(!progressByTask.has(row.task_id))progressByTask.set(row.task_id,{});
+   progressByTask.get(row.task_id)[email]=Number(row.progress||0);
+  }
  });
  const activeRemoteIds=new Set(taskIds);
  for(const row of remoteTasks||[]){
@@ -347,7 +343,6 @@ function startTaskRealtime(){
  taskRealtimeChannel=taskspaceSupabase.channel('taskspace-shared-tasks-'+authUser.id)
   .on('postgres_changes',{event:'*',schema:'public',table:'tasks'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'task_participants'},()=>refreshTasksFromRealtime())
-  .on('postgres_changes',{event:'*',schema:'public',table:'task_progress'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'projects'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'project_members'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'task_notification_preferences',filter:'user_id=eq.'+authUser.id},()=>syncTaskNotificationPreferences({uploadLegacy:false}).then(()=>{if(!document.querySelector('.modal-backdrop.open')){if(document.body.dataset.page==='project')renderProject();else if(document.body.dataset.page==='home')renderHome();}}).catch(error=>console.warn('Notification preference sync failed:',error)))
@@ -838,7 +833,7 @@ async function submitTask(t){
     const userId=maps.emailToUser.get(email.toLowerCase());
     return userId?{task_id:t.supabaseId,user_id:userId,progress:Math.max(0,Math.min(100,Number(value)||0)),updated_at:new Date().toISOString()}:null;
    }).filter(Boolean);
-   if(rows.length){const {error}=await taskspaceSupabase.from('task_progress').upsert(rows,{onConflict:'task_id,user_id'});if(error)throw error;}
+   if(rows.length){const results=await Promise.all(rows.map(row=>taskspaceSupabase.rpc('taskspace_set_task_progress',{_task_id:row.task_id,_user_id:row.user_id,_progress:row.progress})));const failed=results.find(result=>result.error);if(failed)throw failed.error;}
   }
  }catch(error){t.progressByUser=previous;t.status=statusFor(t);save();showNotice('ส่งงานไม่สำเร็จ: '+error.message);return;}
  save();notify('ส่งงานแล้ว',`ส่งงาน "${t.title}" เรียบร้อย`,t.id);
@@ -852,14 +847,13 @@ function localCalendarDateKey(value){
 }
 async function syncCalendarReminders(){
  if(!authUser)return;
- const [{data,error},{data:dismissals,error:dismissError}]=await Promise.all([
-  taskspaceSupabase.from('calendar_reminders').select('id,created_by,project_id,visibility,title,details,color,remind_at,created_at,calendar_reminder_recipients(user_id)').is('deleted_at',null).order('remind_at',{ascending:true}).limit(300),
-  taskspaceSupabase.from('calendar_reminder_dismissals').select('reminder_id').eq('user_id',authUser.id)
- ]);
+ const {data,error}=await taskspaceSupabase.from('calendar_reminders')
+  .select('id,created_by,project_id,visibility,title,details,color,remind_at,created_at,calendar_reminder_recipients(user_id,dismissed_at)')
+  .is('deleted_at',null).order('remind_at',{ascending:true}).limit(300);
  if(error)throw error;
- if(dismissError)throw dismissError;
- calendarReminders=(data||[]).map(row=>({...row,recipients:(row.calendar_reminder_recipients||[]).map(item=>item.user_id)}));
- dismissedCalendarReminderIds=[...new Set([...dismissedCalendarReminderIds,...(dismissals||[]).map(row=>String(row.reminder_id))])];
+ const rows=data||[];
+ calendarReminders=rows.map(row=>({...row,recipients:(row.calendar_reminder_recipients||[]).map(item=>item.user_id)}));
+ dismissedCalendarReminderIds=[...new Set(rows.filter(row=>(row.calendar_reminder_recipients||[]).some(item=>item.user_id===authUser.id&&item.dismissed_at)).map(row=>String(row.id)))];
  write('ts_dismissed_calendar_reminders',dismissedCalendarReminderIds);
 }
 function calendarReminderDays(){
