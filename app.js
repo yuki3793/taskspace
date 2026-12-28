@@ -164,8 +164,7 @@ async function persistTaskToSupabase(task,project,identityMaps){
  const maps=identityMaps||await getTaskIdentityMaps([project.supabaseId]);
  const emailToUser=maps.emailToUser;
  // Task-level manager assignment is no longer user-selectable. Keep the project creator as the canonical task manager record; project owners/admins retain edit rights through project permissions.
- const managerEmails=Array.isArray(task.taskManagers)&&task.taskManagers.length?task.taskManagers:[task.taskManager||currentEmail()];
- const managerIds=[...new Set(managerEmails.map(email=>emailToUser.get(String(email||'').trim().toLowerCase())).filter(Boolean))];
+ const managerIds=[project.createdBy||authUser.id];
  const assigneeIds=(task.assignees||[]).map(email=>emailToUser.get(String(email).toLowerCase()));
  const workerIds=[];
  if(managerIds.some(id=>!id))throw new Error('ไม่พบเจ้าของโปรเจกต์สำหรับบันทึกสิทธิ์งาน');
@@ -479,16 +478,11 @@ function ensureOwner(id){
   save();
  }
 }
-function isProjectMember(id){const project=projects.find(p=>Number(p.id)===Number(id));return Boolean(project&&authUser?.id&&String(project.createdBy||'')===String(authUser.id))||projectMembersFor(id).some(member=>String(member.email||'').trim().toLowerCase()===currentEmail()||String(member.supabaseUserId||member.id||'')===String(authUser?.id||''));}
 function isProjectManager(id){const project=projects.find(p=>Number(p.id)===Number(id));return Boolean(project&&authUser?.id&&String(project.createdBy||'')===String(authUser.id))||projectMembersFor(id).some(m=>String(m.email||'').toLowerCase()===currentEmail()&&['owner','admin'].includes(m.role));}
 function isTaskManager(t){const managers=Array.isArray(t?.taskManagers)&&t.taskManagers.length?t.taskManagers:[t?.taskManager||''];return isProjectManager(t.projectId)||managers.some(email=>String(email||'').toLowerCase()===currentEmail());}
 function canSeeTask(t){
- const project=projects.find(item=>Number(item.id)===Number(t?.projectId));
- if(authUser?.id&&String(project?.createdBy||'')===String(authUser.id))return true;
- return projectMembersFor(t?.projectId).some(member=>{
-  const memberId=String(member.supabaseUserId||(/^[0-9a-f-]{36}$/i.test(String(member.id||''))?member.id:''));
-  return Boolean(authUser?.id&&memberId===String(authUser.id))||String(member.email||'').trim().toLowerCase()===currentEmail();
- });
+ // Task visibility is project-scoped, not assignee-scoped. The remote task query is already protected by Supabase RLS.
+ return Boolean(t&&projects.some(project=>Number(project.id)===Number(t.projectId)&&!project.deletedAt));
 }
 function canEditTask(t){return isTaskManager(t);}
 function canUpdateProgress(t){return Boolean(t&&isTaskManager(t));}
@@ -732,16 +726,16 @@ function showDayTasks(date){selectedDay=date;const list=visibleTasks.filter(t=>t
  // Delegate calendar and create-task clicks from the stable app root.
  $('#app').onclick=event=>{
   const createButton=event.target.closest?.('#newTask');
-  if(createButton){event.preventDefault();refreshProjectActionContext();if(!isProjectMember(id)){showNotice('เฉพาะสมาชิกโปรเจกต์เท่านั้นที่เพิ่มงานได้');return;}openCreate();return;}
+  if(createButton){event.preventDefault();refreshProjectActionContext();if(!isProjectManager(id)){showNotice('เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้นที่เพิ่ม To-do ได้');return;}openCreate();return;}
   const addDayButton=event.target.closest?.('#addDayTask');
-  if(addDayButton){event.preventDefault();refreshProjectActionContext();if(!isProjectMember(id)){showNotice('เฉพาะสมาชิกโปรเจกต์เท่านั้นที่เพิ่มงานได้');return;}openCreate(selectedDay);return;}
+  if(addDayButton){event.preventDefault();refreshProjectActionContext();if(!isProjectManager(id)){showNotice('เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้นที่เพิ่ม To-do ได้');return;}openCreate(selectedDay);return;}
   const day=event.target.closest?.('.day[data-date]');
   if(day){event.preventDefault();showDayTasks(day.dataset.date);}
  };
  $$('[data-close-task]').forEach(b=>b.onclick=()=>closeModalStep('taskModal'));
  $('#taskForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),v=$('#taskForm').elements;if(editingTask&&!isTaskManager(editingTask)){if(!canSeeTask(editingTask))return showNotice('คุณไม่มีสิทธิ์แก้ไขงานนี้');const clock=$('#taskPersonalReminderTime').value||'09:00';if(!validClock(clock))return showNotice('กรุณากรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30 หรือ 18:45');setMyTaskPref(editingTask.id,'color',v.color.value);setMyTaskPref(editingTask.id,'days',$('#taskPersonalReminderDays').value);setMyTaskPref(editingTask.id,'time',clock);setMyTaskPref(editingTask.id,'muted',$('#taskMuteNotifications').checked);try{await persistTaskNotificationPreference(editingTask);}catch(error){return showNotice('บันทึกการตั้งค่าแจ้งเตือนไม่สำเร็จ: '+error.message);}save();const returnToDay=$('#taskModal').dataset.returnModal==='dayModal';closeModalStep('taskModal',false);renderProject();if(returnToDay)document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();showNotice('บันทึกสีและเวลาแจ้งเตือนส่วนตัวแล้ว');return;}if(editingTask){const clock=$('#taskPersonalReminderTime').value||$('#reminderTime')?.value||'09:00';if(!validClock(clock))return showNotice('กรุณากรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30 หรือ 18:45');setMyTaskPref(editingTask.id,'time',clock);setMyTaskPref(editingTask.id,'days',$('#taskPersonalReminderDays').value);setMyTaskPref(editingTask.id,'muted',$('#taskMuteNotifications').checked);}const taskDate=parseDisplayDate(f.get('date')),taskDeadline=parseDisplayDate(f.get('deadline'));if(!taskDate||!taskDeadline)return showNotice('กรุณากรอกวันที่เป็น วว/ดด/ปป เช่น 27/12/26');if(taskDeadline<taskDate)return showNotice('วันที่ต้องส่งต้องไม่ก่อนวันที่เริ่ม');const assignees=[...$$('input[name="assignees"]:checked')].map(x=>x.value),workers=assignees.slice();if(!assignees.length)return showNotice('เลือกผู้รับผิดชอบอย่างน้อย 1 คน');if(editingTask&&!isTaskManager(editingTask))return showNotice('คุณไม่มีสิทธิ์แก้ไขข้อมูลงานนี้');
  const previousTask=editingTask?JSON.parse(JSON.stringify(editingTask)):null;
- const data={title:f.get('title'),desc:f.get('desc'),date:taskDate,deadline:taskDeadline,taskManager:editingTask?.taskManager||currentEmail(),taskManagers:editingTask?.taskManagers?.length?editingTask.taskManagers:[currentEmail()],assignees,workers,reminder:f.get('reminder'),color:f.get('color'),projectId:id};
+ const data={title:f.get('title'),desc:f.get('desc'),date:taskDate,deadline:taskDeadline,taskManager:'',taskManagers:[],assignees,workers,reminder:f.get('reminder'),color:f.get('color'),projectId:id};
  if(editingTask){
   if(!isTaskManager(editingTask)){data.taskManager=editingTask.taskManager;data.taskManagers=editingTask.taskManagers||[editingTask.taskManager];data.assignees=editingTask.assignees;data.workers=editingTask.workers;data.reminder=editingTask.reminder;}
   Object.assign(editingTask,data);
