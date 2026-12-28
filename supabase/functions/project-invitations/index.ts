@@ -94,7 +94,7 @@ async function queueProjectInvitationNotification(
 ) {
   const eventKey = `project-invite:${invitationId}`;
   const { error: notificationError } = await admin
-    .from("app_notifications")
+    .from("notifications")
     .upsert({
       user_id: recipientId,
       event_key: eventKey,
@@ -104,7 +104,7 @@ async function queueProjectInvitationNotification(
   if (notificationError) throw notificationError;
 
   const { data: notification, error: savedError } = await admin
-    .from("app_notifications")
+    .from("notifications")
     .select("id")
     .eq("user_id", recipientId)
     .eq("event_key", eventKey)
