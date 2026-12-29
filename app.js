@@ -262,15 +262,16 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
   if(error)throw error;
   participantRows=data||[];
  }
- const participantsByTask=new Map(),progressByTask=new Map();
+ const participantsByTask=new Map(),progressByTask=new Map(),progressUserIdsByTask=new Map();
  participantRows.forEach(row=>{
   if(!participantsByTask.has(row.task_id))participantsByTask.set(row.task_id,[]);
   participantsByTask.get(row.task_id).push(row);
-  const email=maps.userToEmail.get(row.user_id);
-  if(email){
-   if(!progressByTask.has(row.task_id))progressByTask.set(row.task_id,{});
-   progressByTask.get(row.task_id)[email]=Number(row.progress||0);
-  }
+  // Keep progress visible even if a legacy participant row has no matching project_members email.
+  const identity=maps.userToEmail.get(row.user_id)||('user:'+row.user_id);
+  if(!progressByTask.has(row.task_id))progressByTask.set(row.task_id,{});
+  if(!progressUserIdsByTask.has(row.task_id))progressUserIdsByTask.set(row.task_id,{});
+  progressByTask.get(row.task_id)[identity]=Number(row.progress||0);
+  progressUserIdsByTask.get(row.task_id)[identity]=row.user_id;
  });
  const activeRemoteIds=new Set(taskIds);
  for(const row of remoteTasks||[]){
@@ -279,17 +280,17 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
   const rows=participantsByTask.get(row.id)||[];
   const assignees=[],workers=[],taskManagers=[];
   rows.forEach(participant=>{
-   const email=maps.userToEmail.get(participant.user_id);
-   if(!email)return;
-   if((participant.roles||[]).includes('manager'))taskManagers.push(email);
-   if((participant.roles||[]).includes('assignee'))assignees.push(email);
-   if((participant.roles||[]).includes('worker'))workers.push(email);
+   const identity=maps.userToEmail.get(participant.user_id)||('user:'+participant.user_id);
+   if((participant.roles||[]).includes('manager'))taskManagers.push(identity);
+   if((participant.roles||[]).includes('assignee'))assignees.push(identity);
+   if((participant.roles||[]).includes('worker'))workers.push(identity);
   });
-  if(!taskManagers.length){const creatorEmail=maps.userToEmail.get(row.created_by)||'';if(creatorEmail)taskManagers.push(creatorEmail);}
+  if(!taskManagers.length){const creatorEmail=maps.userToEmail.get(row.created_by)||('user:'+row.created_by);if(row.created_by)taskManagers.push(creatorEmail);}
   const taskManager=taskManagers[0]||'';
-  const legacyAssigneeEmail=maps.userToEmail.get(row.assignee_id);
+  const legacyAssigneeEmail=maps.userToEmail.get(row.assignee_id)|| (row.assignee_id?('user:'+row.assignee_id):'');
   if(legacyAssigneeEmail&&!assignees.includes(legacyAssigneeEmail))assignees.push(legacyAssigneeEmail);
   const progress=progressByTask.get(row.id)||{};
+  const progressUserIds=progressUserIdsByTask.get(row.id)||{};
   const local=tasks.find(task=>task.supabaseId===row.id);
   const mapped={
    id:local?.id??(Date.now()+Math.floor(Math.random()*1000000)),
@@ -307,7 +308,8 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
    color:row.color||'#2878e5',
    status:row.status||'todo',
    progress:assignees.length===1?Number(progress[assignees[0]]||0):0,
-   progressByUser:progress
+   progressByUser:progress,
+   progressUserIds
   };
   if(local)Object.assign(local,mapped);
   else tasks.push(mapped);
@@ -331,10 +333,21 @@ async function updateOwnTaskProgress(task,value){
   if(task.supabaseId){
    const project=projects.find(p=>Number(p.id)===Number(task.projectId));
    const maps=await getTaskIdentityMaps(project?.supabaseId?[project.supabaseId]:[]);
-   const rows=people.map(email=>({task_id:task.supabaseId,user_id:maps.emailToUser.get(String(email).toLowerCase()),progress:value,updated_at:new Date().toISOString()})).filter(row=>row.user_id);
-   if(rows.length!==people.length)throw new Error('ไม่พบผู้รับผิดชอบบางคนในโปรเจกต์');
-   const results=await Promise.all(rows.map(row=>taskspaceSupabase.rpc('taskspace_set_task_progress',{_task_id:row.task_id,_user_id:row.user_id,_progress:row.progress})));
-   const failed=results.find(result=>result.error);if(failed)throw failed.error;
+   const rows=people.map(email=>({
+    task_id:task.supabaseId,
+    user_id:task.progressUserIds?.[email]||maps.emailToUser.get(String(email).toLowerCase())||(String(email).toLowerCase()===currentEmail()?authUser.id:null),
+    progress:value
+   }));
+   if(rows.some(row=>!row.user_id))throw new Error('ไม่พบรหัสสมาชิกบางคนในงาน กรุณาให้ผู้ดูแลซิงก์รายชื่อสมาชิกโปรเจกต์ก่อน');
+   for(const row of rows){
+    const {error}=await taskspaceSupabase.rpc('taskspace_set_task_progress',{_task_id:row.task_id,_user_id:row.user_id,_progress:row.progress});
+    if(error)throw error;
+   }
+   // Read the server state back so the UI never treats an optimistic value as saved.
+   const {data:confirmed,error:readError}=await taskspaceSupabase.from('task_participants').select('user_id,progress').eq('task_id',task.supabaseId).in('user_id',rows.map(row=>row.user_id));
+   if(readError)throw readError;
+   const confirmedById=new Map((confirmed||[]).map(row=>[row.user_id,Number(row.progress||0)]));
+   if(rows.some(row=>confirmedById.get(row.user_id)!==value))throw new Error('เซิร์ฟเวอร์ยังยืนยันการบันทึกความคืบหน้าไม่ครบ กรุณาลองอีกครั้ง');
   }
  }catch(error){
   task.progressByUser=previous;
@@ -626,7 +639,7 @@ function progressBar(p){return `<div class="progress-track"><i style="width:${Ma
 function projectDashboard(projectTasks){
  const visible=projectTasks.filter(canSeeTask),done=visible.filter(t=>statusFor(t)==='done').length,pct=visible.length?Math.round(visible.reduce((s,t)=>s+overallProgress(t),0)/visible.length):0;
  const byPerson={};visible.forEach(t=>(t.assignees||[]).forEach(email=>{byPerson[email]??={sum:0,count:0};byPerson[email].sum+=Number(t.progressByUser?.[email]??0);byPerson[email].count++;}));
- return `<section class="dashboard-panel"><div class="dashboard-heading"><div><div class="eyebrow">ภาพรวมโปรเจกต์</div><h2>ภาพรวมความคืบหน้า</h2></div><div class="dashboard-total"><strong>${pct}%</strong><small>ความคืบหน้าเฉลี่ย</small></div></div>${progressBar(pct)}<div class="dashboard-stats"><div><b>${visible.length}</b><small>งานทั้งหมด</small></div><div><b>${done}</b><small>เสร็จแล้ว</small></div><div><b>${visible.length-done}</b><small>กำลังทำ/รอทำ</small></div></div><div class="people-progress"><h3>ความคืบหน้าตามผู้รับผิดชอบ</h3>${Object.entries(byPerson).map(([email,v])=>{const p=projectMembersFor(Number(new URLSearchParams(location.search).get('id'))).find(m=>m.email.toLowerCase()===email);const n=Math.round(v.sum/v.count);return `<div class="person-progress"><div><span>${esc(p?.name||email)}</span><b>${n}%</b></div>${progressBar(n)}</div>`;}).join('')||'<small>ยังไม่มีผู้รับผิดชอบ</small>'}</div></section>`;
+ return `<section class="dashboard-panel"><div class="dashboard-heading"><div><div class="eyebrow">ภาพรวมโปรเจกต์</div><h2>ภาพรวมความคืบหน้า</h2></div><div class="dashboard-total"><strong>${pct}%</strong><small>ความคืบหน้าเฉลี่ย</small></div></div>${progressBar(pct)}<div class="dashboard-stats"><div><b>${visible.length}</b><small>งานทั้งหมด</small></div><div><b>${done}</b><small>เสร็จแล้ว</small></div><div><b>${visible.length-done}</b><small>กำลังทำ/รอทำ</small></div></div><div class="people-progress"><h3>ความคืบหน้าตามผู้รับผิดชอบ</h3>${Object.entries(byPerson).map(([email,v])=>{const p=projectMembersFor(Number(new URLSearchParams(location.search).get('id'))).find(m=>m.email.toLowerCase()===email);const n=Math.round(v.sum/v.count);const label=p?.name||(email.startsWith('user:')?'สมาชิก '+email.slice(-6):email);return `<div class="person-progress"><div><span>${esc(label)}</span><b>${n}%</b></div>${progressBar(n)}</div>`;}).join('')||'<small>ยังไม่มีผู้รับผิดชอบ</small>'}</div></section>`;
 }
 function renderProject(){
  const routeParams=new URLSearchParams(location.search);
