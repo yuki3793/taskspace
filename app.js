@@ -320,16 +320,17 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
  save();
 }
 async function updateOwnTaskProgress(task,value){
+ if(!task||!canUpdateProgress(task))throw new Error('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');
  const previous={...(task.progressByUser||{})};
  task.progressByUser??={};
- (task.assignees?.length?task.assignees:[currentEmail()]).forEach(email=>{task.progressByUser[email]=value;});
+ const people=isTaskManager(task)?(task.assignees?.length?task.assignees:[currentEmail()]):[currentEmail()];
+ people.forEach(email=>{task.progressByUser[email]=value;});
  task.status=statusFor(task);
  save();
  try{
   if(task.supabaseId){
    const project=projects.find(p=>Number(p.id)===Number(task.projectId));
    const maps=await getTaskIdentityMaps(project?.supabaseId?[project.supabaseId]:[]);
-   const people=task.assignees?.length?task.assignees:[currentEmail()];
    const rows=people.map(email=>({task_id:task.supabaseId,user_id:maps.emailToUser.get(String(email).toLowerCase()),progress:value,updated_at:new Date().toISOString()})).filter(row=>row.user_id);
    if(rows.length!==people.length)throw new Error('ไม่พบผู้รับผิดชอบบางคนในโปรเจกต์');
    const results=await Promise.all(rows.map(row=>taskspaceSupabase.rpc('taskspace_set_task_progress',{_task_id:row.task_id,_user_id:row.user_id,_progress:row.progress})));
@@ -493,7 +494,7 @@ function canSeeTask(t){
  return Boolean(t&&projects.some(project=>Number(project.id)===Number(t.projectId)&&!project.deletedAt));
 }
 function canEditTask(t){return isTaskManager(t);}
-function canUpdateProgress(t){return Boolean(t&&isTaskManager(t));}
+function canUpdateProgress(t){return Boolean(t&&(isTaskManager(t)||(t.assignees||[]).some(email=>String(email||'').toLowerCase()===currentEmail())));}
 function canSubmitTask(t){if(!t||!canUpdateProgress(t)||statusFor(t)==='done')return false;const people=t.assignees?.length?t.assignees:[currentEmail()];return people.some(email=>Number(t.progressByUser?.[email]??0)<100);}
 function progressOf(t,email=currentEmail()){return Number(t.progressByUser?.[email]??t.progress??0);}
 function overallProgress(t){const people=t.assignees||[];if(!people.length)return Number(t.progress||0);return Math.round(people.reduce((n,e)=>n+Number(t.progressByUser?.[e]??0),0)/people.length);}
