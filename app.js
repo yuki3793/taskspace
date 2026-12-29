@@ -307,7 +307,7 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
    reminder:row.reminder_days==null?'none':String(row.reminder_days),
    color:row.color||'#2878e5',
    status:row.status||'todo',
-   progress:assignees.length===1?Number(progress[assignees[0]]||0):0,
+   progress:assignees.length===1?Number(progress[assignees[0]]||0):(assignees.length===0&&taskManagers.length===1?Number(progress[taskManagers[0]]||0):0),
    progressByUser:progress,
    progressUserIds
   };
@@ -348,6 +348,7 @@ async function updateOwnTaskProgress(task,value){
    if(readError)throw readError;
    const confirmedById=new Map((confirmed||[]).map(row=>[row.user_id,Number(row.progress||0)]));
    if(rows.some(row=>confirmedById.get(row.user_id)!==value))throw new Error('เซิร์ฟเวอร์ยังยืนยันการบันทึกความคืบหน้าไม่ครบ กรุณาลองอีกครั้ง');
+   await syncTasksWithSupabase({uploadLocal:false});
   }
  }catch(error){
   task.progressByUser=previous;
@@ -510,7 +511,8 @@ function canEditTask(t){return isTaskManager(t);}
 function canUpdateProgress(t){return Boolean(t&&(isTaskManager(t)||(t.assignees||[]).some(email=>String(email||'').toLowerCase()===currentEmail())));}
 function canSubmitTask(t){if(!t||!canUpdateProgress(t)||statusFor(t)==='done')return false;const people=t.assignees?.length?t.assignees:[currentEmail()];return people.some(email=>Number(t.progressByUser?.[email]??0)<100);}
 function progressOf(t,email=currentEmail()){return Number(t.progressByUser?.[email]??t.progress??0);}
-function overallProgress(t){const people=t.assignees||[];if(!people.length)return Number(t.progress||0);return Math.round(people.reduce((n,e)=>n+Number(t.progressByUser?.[e]??0),0)/people.length);}
+function taskProgressPeople(t){const assignees=t?.assignees||[];return assignees.length?assignees:(t?.taskManagers||[]);}
+function overallProgress(t){const people=taskProgressPeople(t);if(!people.length)return Number(t.progress||0);return Math.round(people.reduce((n,e)=>n+Number(t.progressByUser?.[e]??0),0)/people.length);}
 function statusFor(t){return overallProgress(t)>=100?'done':overallProgress(t)>0?'doing':'todo';}
 function notify(title,body,taskId){notifications.unshift({id:Date.now()+Math.random(),title,body,taskId,userEmail:currentEmail(),createdAt:new Date().toISOString(),read:false});save();showBrowserNotification(title,body);}
 function mapRemoteNotification(row){return {id:row.id,title:row.title,body:row.body,taskId:row.task_id,eventKey:row.event_key,userEmail:currentEmail(),createdAt:row.created_at,read:!!row.read_at,remote:true};}
@@ -638,7 +640,7 @@ function renderHome(){
 function progressBar(p){return `<div class="progress-track"><i style="width:${Math.max(0,Math.min(100,p))}%"></i></div>`;}
 function projectDashboard(projectTasks){
  const visible=projectTasks.filter(canSeeTask),done=visible.filter(t=>statusFor(t)==='done').length,pct=visible.length?Math.round(visible.reduce((s,t)=>s+overallProgress(t),0)/visible.length):0;
- const byPerson={};visible.forEach(t=>(t.assignees||[]).forEach(email=>{byPerson[email]??={sum:0,count:0};byPerson[email].sum+=Number(t.progressByUser?.[email]??0);byPerson[email].count++;}));
+ const byPerson={};visible.forEach(t=>taskProgressPeople(t).forEach(email=>{byPerson[email]??={sum:0,count:0};byPerson[email].sum+=Number(t.progressByUser?.[email]??0);byPerson[email].count++;}));
  return `<section class="dashboard-panel"><div class="dashboard-heading"><div><div class="eyebrow">ภาพรวมโปรเจกต์</div><h2>ภาพรวมความคืบหน้า</h2></div><div class="dashboard-total"><strong>${pct}%</strong><small>ความคืบหน้าเฉลี่ย</small></div></div>${progressBar(pct)}<div class="dashboard-stats"><div><b>${visible.length}</b><small>งานทั้งหมด</small></div><div><b>${done}</b><small>เสร็จแล้ว</small></div><div><b>${visible.length-done}</b><small>กำลังทำ/รอทำ</small></div></div><div class="people-progress"><h3>ความคืบหน้าตามผู้รับผิดชอบ</h3>${Object.entries(byPerson).map(([email,v])=>{const p=projectMembersFor(Number(new URLSearchParams(location.search).get('id'))).find(m=>m.email.toLowerCase()===email);const n=Math.round(v.sum/v.count);const label=p?.name||(email.startsWith('user:')?'สมาชิก '+email.slice(-6):email);return `<div class="person-progress"><div><span>${esc(label)}</span><b>${n}%</b></div>${progressBar(n)}</div>`;}).join('')||'<small>ยังไม่มีผู้รับผิดชอบ</small>'}</div></section>`;
 }
 function renderProject(){
@@ -859,7 +861,7 @@ function showDayTasks(date){
  if(requestedReminder&&requestedReminder.project_id===project.supabaseId){const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('reminder');history.replaceState({},'',cleanUrl.pathname+cleanUrl.search+cleanUrl.hash);const reminderDateKey=localCalendarDateKey(requestedReminder.remind_at);const parts=reminderDateKey.split('-').map(Number);viewDate=new Date(parts[0],parts[1]-1,1);selectedDay=reminderDateKey;calendarSelectedDate=reminderDateKey;showDayTasks(reminderDateKey);}
 }
 function taskDetailCard(t){
- const pct=overallProgress(t),people=t.assignees||[],prefs=myTaskPrefs(t);
+ const pct=overallProgress(t),people=taskProgressPeople(t),prefs=myTaskPrefs(t);
  return `<article class="task-detail-card"><div class="task-detail-top"><span class="task-color" style="background:${esc(taskColor(t))}"></span><div class="task-detail-title"><b>${esc(t.title)}</b><small>${esc(formatDate(t.date))} – ${esc(formatDate(t.deadline))} · ${people.length} ผู้รับผิดชอบ</small></div><span class="task-percent">${pct}%</span></div><div class="task-progress-row">${progressBar(pct)}${canSubmitTask(t)?'<button class="btn small primary" data-submit-task="'+t.id+'">ส่งงาน</button>':''}</div><div class="task-people">${people.map(e=>`<span>${esc(projectMembers.find(m=>m.email.toLowerCase()===e.toLowerCase())?.name||e)}: ${Number(t.progressByUser?.[e]??0)}%</span>`).join('')}</div><div class="task-detail-actions">${canUpdateProgress(t)?'<button class="text-button" data-progress-task="'+t.id+'">อัปเดตความคืบหน้า</button>':''}${canSeeTask(t)?'<button class="text-button" data-open-edit="'+t.id+'">แก้ไข</button>':''}</div></article>`;
 }
 async function submitTask(t){
