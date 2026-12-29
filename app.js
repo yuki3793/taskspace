@@ -325,7 +325,8 @@ async function updateOwnTaskProgress(task,value){
  if(!task||!canUpdateProgress(task))throw new Error('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');
  const previous={...(task.progressByUser||{})};
  task.progressByUser??={};
- const people=isTaskManager(task)?(task.assignees?.length?task.assignees:[currentEmail()]):[currentEmail()];
+ const ownIdentity=[...(task.assignees||[]),...(task.taskManagers||[])].find(identity=>taskIdentityMatchesCurrentUser(task,identity))||currentEmail();
+  const people=isTaskManager(task)?(task.assignees?.length?task.assignees:[ownIdentity]):[ownIdentity];
  people.forEach(email=>{task.progressByUser[email]=value;});
  task.status=statusFor(task);
  save();
@@ -502,13 +503,14 @@ function ensureOwner(id){
  }
 }
 function isProjectManager(id){const project=projects.find(p=>Number(p.id)===Number(id));return Boolean(project&&authUser?.id&&String(project.createdBy||'')===String(authUser.id))||projectMembersFor(id).some(m=>String(m.email||'').toLowerCase()===currentEmail()&&['owner','admin'].includes(m.role));}
-function isTaskManager(t){const managers=Array.isArray(t?.taskManagers)&&t.taskManagers.length?t.taskManagers:[t?.taskManager||''];return isProjectManager(t.projectId)||managers.some(email=>String(email||'').toLowerCase()===currentEmail());}
+function taskIdentityMatchesCurrentUser(t,identity){return Boolean(identity&&(String(identity).toLowerCase()===currentEmail()||t?.progressUserIds?.[identity]===authUser?.id));}
+function isTaskManager(t){const managers=Array.isArray(t?.taskManagers)&&t.taskManagers.length?t.taskManagers:[t?.taskManager||''];return isProjectManager(t.projectId)||managers.some(identity=>taskIdentityMatchesCurrentUser(t,identity));}
 function canSeeTask(t){
  // Task visibility is project-scoped, not assignee-scoped. The remote task query is already protected by Supabase RLS.
  return Boolean(t&&projects.some(project=>Number(project.id)===Number(t.projectId)&&!project.deletedAt));
 }
 function canEditTask(t){return isTaskManager(t);}
-function canUpdateProgress(t){return Boolean(t&&(isTaskManager(t)||(t.assignees||[]).some(email=>String(email||'').toLowerCase()===currentEmail())));}
+function canUpdateProgress(t){return Boolean(t&&(isTaskManager(t)||(t.assignees||[]).some(identity=>taskIdentityMatchesCurrentUser(t,identity))));}
 function canSubmitTask(t){if(!t||!canUpdateProgress(t)||statusFor(t)==='done')return false;const people=t.assignees?.length?t.assignees:[currentEmail()];return people.some(email=>Number(t.progressByUser?.[email]??0)<100);}
 function progressOf(t,email=currentEmail()){return Number(t.progressByUser?.[email]??t.progress??0);}
 function taskProgressPeople(t){const assignees=t?.assignees||[];return assignees.length?assignees:(t?.taskManagers||[]);}
