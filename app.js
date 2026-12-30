@@ -1683,7 +1683,7 @@ function showDayTasks(date){
  // Only project managers can grant or revoke task-edit access.
  const canManageEditors=isProjectManager(id);
  const assignees=canManageEditors
-  ?$('input[name="assignees"]:checked',form).map(input=>input.value)
+  ?$$('input[name="assignees"]:checked',form).map(input=>input.value)
   :isEditing
    ?[...(editingTask.editors||editingTask.assignees||[])]
    :[currentEmail()];
