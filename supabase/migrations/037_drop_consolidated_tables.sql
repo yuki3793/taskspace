@@ -1,0 +1,3 @@
+-- Intentionally retained as a no-op for production compatibility.
+-- task_progress and calendar_reminder_dismissals remain as compatibility stores
+-- until every deployed client has migrated to the consolidated columns.

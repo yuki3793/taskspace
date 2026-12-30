@@ -1,0 +1,2 @@
+-- Intentionally no-op outside the isolated test project.
+-- Production cron must keep targeting its own Supabase project URL.

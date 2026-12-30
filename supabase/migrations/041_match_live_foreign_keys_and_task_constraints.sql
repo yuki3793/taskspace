@@ -1,0 +1,2 @@
+-- Intentionally no-op for the live schema: production already has these constraints.
+-- Avoid dropping or recreating production ownership constraints during later deploys.

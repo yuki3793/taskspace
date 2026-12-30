@@ -1,0 +1,2 @@
+-- Intentionally retained as a no-op for production compatibility.
+-- Legacy columns are still consumed by the deployed app; do not drop them here.
