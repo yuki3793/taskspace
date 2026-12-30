@@ -85,7 +85,36 @@ async function restoreGrantedPushSubscription(){
   return true;
  }catch(error){console.warn('Existing Push subscription could not be restored:',error);return false;}
 }
-async function sendPushTestNotification(){try{const result=await callTaskspaceNotifications({action:'send_test'});showNotice('ส่ง Push ทดสอบแล้ว — ส่งสำเร็จ '+(result.sent||0)+' อุปกรณ์');}catch(error){showNotice('ทดสอบ Push ไม่สำเร็จ: '+error.message);}}
+async function sendPushTestNotification(){
+ try{
+  const registration=await navigator.serviceWorker?.getRegistration('/');
+  const subscription=await registration?.pushManager?.getSubscription();
+
+  if(!subscription){
+   showNotice('อุปกรณ์นี้ยังไม่ได้ลงทะเบียน Push — กด “เปิดการแจ้งเตือนบนอุปกรณ์นี้” ก่อน แล้วจึงทดสอบอีกครั้ง');
+   await refreshPushDeviceStatus();
+   return;
+  }
+
+  // Sync this browser's endpoint before testing so another device on the
+  // same account cannot make this browser appear registered.
+  await callTaskspaceNotifications({
+   action:'subscribe',
+   subscription:subscription.toJSON()
+  });
+
+  const result=await callTaskspaceNotifications({action:'send_test'});
+  const sent=Number(result.sent||0);
+
+  if(sent<1){
+   throw new Error('เซิร์ฟเวอร์ยังส่ง Push ไปไม่ถึงอุปกรณ์ใด ตรวจสอบสิทธิ์แจ้งเตือนของเบราว์เซอร์และระบบปฏิบัติการ');
+  }
+
+  showNotice('ส่ง Push ทดสอบแล้ว — ส่งสำเร็จ '+sent+' อุปกรณ์');
+ }catch(error){
+  showNotice('ทดสอบ Push ไม่สำเร็จ: '+error.message);
+ }
+}
 async function refreshPushDeviceStatus(){const status=document.getElementById('pushDeviceStatus');if(!status)return;if(!('Notification' in window)||!('serviceWorker' in navigator)||!('PushManager' in window)){status.textContent='เบราว์เซอร์นี้ไม่รองรับ Web Push';return;}if(Notification.permission!=='granted'){status.textContent='ยังไม่ได้อนุญาตการแจ้งเตือนบนอุปกรณ์นี้';return;}try{const registration=await navigator.serviceWorker.getRegistration('/');const subscription=await registration?.pushManager?.getSubscription();const linuxHint=/Linux/i.test(navigator.userAgent)?' · ตรวจสอบ Settings > Notifications ของ Pop!_OS ว่าอนุญาตเบราว์เซอร์แล้ว':'';status.textContent=(subscription?'อุปกรณ์นี้ลงทะเบียนรับ Push แล้ว':'อุปกรณ์นี้ยังไม่ได้ลงทะเบียน Push')+linuxHint;}catch(error){status.textContent='ตรวจสอบสถานะ Push ไม่สำเร็จ: '+String(error?.message||error);}}
 function showBrowserNotification(title,body,tag='taskspace-'+title){if(!('Notification' in window)||Notification.permission!=='granted')return;const options={body,icon:'/favicon.svg',badge:'/favicon.svg',tag,renotify:false};const show=registration=>registration?.showNotification?registration.showNotification(title,options):new Notification(title,options);if(notificationRegistration){show(notificationRegistration);return;}if('serviceWorker' in navigator){navigator.serviceWorker.getRegistration('/').then(registration=>registration?show(registration):new Notification(title,options)).catch(()=>new Notification(title,options));return;}new Notification(title,options);}
 async function refreshPendingProjectInvites(silent=false){
@@ -1151,7 +1180,7 @@ function renderProject(){
   if(colorField)colorField.value=color;
   const host=$('#colorPicker');
   if(!host)return;
-  $('[data-pick-color]',host).forEach(button=>button.classList.toggle('selected',button.dataset.pickColor.toLowerCase()===color));
+  $$('[data-pick-color]',host).forEach(button=>button.classList.toggle('selected',button.dataset.pickColor.toLowerCase()===color));
   const picker=host.querySelector('#customColor');
   if(picker&&picker.value!==color)picker.value=color;
  }
@@ -1174,7 +1203,7 @@ function renderProject(){
    });
    host.dataset.eventsBound='true';
   }
-  $('[data-pick-color]',host).forEach(button=>button.classList.toggle('selected',button.dataset.pickColor.toLowerCase()===color));
+  $$('[data-pick-color]',host).forEach(button=>button.classList.toggle('selected',button.dataset.pickColor.toLowerCase()===color));
   const picker=host.querySelector('#customColor');
   if(picker)picker.value=color;
  }
@@ -1515,14 +1544,13 @@ function showDayTasks(date){
    openCreate(selectedDay);
    return;
   }
-  const reminderChip=event.target.closest?.('[data-calendar-reminder-chip]');
-  if(reminderChip){event.preventDefault();event.stopPropagation();const reminder=calendarReminders.find(item=>item.id===reminderChip.dataset.calendarReminderChip);if(reminder?.created_by===authUser?.id){openCalendarReminderEditor(reminder,id);}else if(reminder){showDayTasks(localCalendarDateKey(reminder.remind_at));}return;}
  };
  const calendarGrid=$('#app').querySelector('.calendar-grid');
  calendarGrid?.addEventListener('click',event=>{
   const day=event.target.closest?.('.day[data-date]');
-  if(!day||event.target.closest?.('[data-calendar-reminder-chip]'))return;
+  if(!day)return;
   event.preventDefault();
+  event.stopPropagation();
   showDayTasks(day.dataset.date);
  },true);
  $$('[data-close-task]').forEach(b=>b.onclick=()=>closeModalStep('taskModal'));
