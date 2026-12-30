@@ -956,7 +956,27 @@ function canEditTask(task) {
 }
 
 function taskProgressPeople(task) {
-  return task?.editors || task?.assignees || [];
+  const editors = [...(task?.editors || task?.assignees || [])];
+
+  // The task creator is guaranteed to be an editor by the database rule.
+  // During initial member sync, their participant row may not be in the
+  // client payload yet; keep the creator's own progress control available.
+  const isCurrentCreator =
+    task &&
+    String(task.createdBy || '') === String(authUser?.id || '');
+
+  if (isCurrentCreator) {
+    const creatorIdentity = `user:${authUser.id}`;
+    const alreadyIncluded = editors.some(identity =>
+      taskIdentityMatchesCurrentUser(task, identity)
+    );
+
+    if (!alreadyIncluded) {
+      editors.push(creatorIdentity);
+    }
+  }
+
+  return editors;
 }
 function memberProgressOf(task, identity) {
   return Math.max(0, Math.min(100, Number(task?.memberProgress?.[identity]) || 0));
