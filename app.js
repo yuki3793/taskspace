@@ -119,21 +119,58 @@ async function callProjectInvitations(payload){
  return data||{};
 }
 async function syncProjectMembers(project,localProjectId){
- if(!project?.supabaseId)throw new Error('โปรเจกต์นี้ยังไม่ซิงก์กับเซิร์ฟเวอร์');
- const result=await callProjectInvitations({action:'list',projectId:project.supabaseId});
- projectMembers=projectMembers.filter(member=>Number(member.projectId)!==Number(localProjectId));
- (result.members||[]).forEach(member=>projectMembers.push({
-  id:member.userId,supabaseUserId:member.userId,projectId:localProjectId,
-  name:member.name||member.email,email:member.email,photo:member.avatarUrl||'',role:member.role,isPrimaryOwner:!!member.isPrimaryOwner,status:'accepted'
- }));
- if(result.isOwner)ensureOwner(localProjectId);
- else if(result.canManage&&!projectMembers.some(member=>Number(member.projectId)===Number(localProjectId)&&['owner','admin'].includes(member.role))){
-  projectMembers.push({id:'project-admin-'+localProjectId,projectId:localProjectId,name:profile.name,email:currentEmail(),role:'admin',status:'accepted'});
+ if(!project?.supabaseId){
+  throw new Error('โปรเจกต์นี้ยังไม่ซิงก์กับเซิร์ฟเวอร์');
  }
+
+ const result=await callProjectInvitations({
+  action:'list',
+  projectId:project.supabaseId
+ });
+
+ // Replace the cached member list for this project with the server response.
+ projectMembers=projectMembers.filter(member=>{
+  return Number(member.projectId)!==Number(localProjectId);
+ });
+
+ (result.members||[]).forEach(member=>{
+  projectMembers.push({
+   id:member.userId,
+   supabaseUserId:member.userId,
+   projectId:localProjectId,
+   name:member.name||member.email,
+   email:member.email,
+   photo:member.avatarUrl||'',
+   role:member.role,
+   isPrimaryOwner:Boolean(member.isPrimaryOwner),
+   status:'accepted'
+  });
+ });
+
+ if(result.isOwner){
+  ensureOwner(localProjectId);
+ }else if(
+  result.canManage&&
+  !projectMembers.some(member=>
+   Number(member.projectId)===Number(localProjectId)&&
+   ['owner','admin'].includes(member.role)
+  )
+ ){
+  // The Edge Function confirms this account can manage the project,
+  // even if the member list response omitted its own role row.
+  projectMembers.push({
+   id:'project-admin-'+localProjectId,
+   projectId:localProjectId,
+   name:profile.name,
+   email:currentEmail(),
+   role:'admin',
+   status:'accepted'
+  });
+ }
+
  save();
  return result;
 }
-
 function taskReminderDays(value){
  const days=Number(value);
  return [0,1,3,7].includes(days)?days:null;
@@ -141,25 +178,59 @@ function taskReminderDays(value){
 async function getTaskIdentityMaps(projectIds){
  const emailToUser=new Map([[currentEmail(),authUser.id]]);
  const userToEmail=new Map([[authUser.id,currentEmail()]]);
+
+ // Use UUIDs as the stable identity. Email is only a display/lookup alias.
  projectMembers.forEach(member=>{
   const email=String(member.email||'').trim().toLowerCase();
-  const userId=member.supabaseUserId||(/^[0-9a-f-]{36}$/i.test(String(member.id))?String(member.id):'');
-  if(userId){const identity=email||('user:'+userId);if(email)emailToUser.set(email,userId);emailToUser.set(identity,userId);userToEmail.set(userId,identity);}
+  const userId=member.supabaseUserId||
+   (/^[0-9a-f-]{36}$/i.test(String(member.id))?String(member.id):'');
+
+  if(!userId)return;
+
+  const identity=email||('user:'+userId);
+  emailToUser.set(identity,userId);
+
+  if(email){
+   emailToUser.set(email,userId);
+  }
+
+  userToEmail.set(userId,identity);
  });
+
  if(projectIds.length){
-  const {data,error}=await taskspaceSupabase.from('project_members').select('project_id,user_id,email').in('project_id',projectIds);
+  const {data,error}=await taskspaceSupabase
+   .from('project_members')
+   .select('project_id,user_id,email')
+   .in('project_id',projectIds);
+
   if(error)throw error;
+
   (data||[]).forEach(member=>{
    const email=String(member.email||'').trim().toLowerCase();
-   const identity=email||('user:'+member.user_id);emailToUser.set(identity,member.user_id);if(email)emailToUser.set(email,member.user_id);userToEmail.set(member.user_id,identity);
+   const identity=email||('user:'+member.user_id);
+
+   emailToUser.set(identity,member.user_id);
+
+   if(email){
+    emailToUser.set(email,member.user_id);
+   }
+
+   userToEmail.set(member.user_id,identity);
   });
  }
+
  projects.forEach(project=>{
-  if(project.supabaseId&&project.createdBy){
-   const ownerEmail=projectMembersFor(project.id).find(member=>member.role==='owner')?.email;
-   if(ownerEmail){emailToUser.set(ownerEmail.toLowerCase(),project.createdBy);userToEmail.set(project.createdBy,ownerEmail.toLowerCase());}
-  }
+  if(!project.supabaseId||!project.createdBy)return;
+
+  const ownerEmail=projectMembersFor(project.id)
+   .find(member=>member.role==='owner')?.email;
+
+  if(!ownerEmail)return;
+
+  emailToUser.set(ownerEmail.toLowerCase(),project.createdBy);
+  userToEmail.set(project.createdBy,ownerEmail.toLowerCase());
  });
+
  return {emailToUser,userToEmail};
 }
 async function persistTaskToSupabase(task,project,identityMaps){
@@ -339,112 +410,216 @@ async function syncProjectFavorite(project){
  }
 }
 async function persistProjectToSupabase(project,{syncFavorite=true}={}){
- if(!authUser)throw new Error('ยังไม่พบเซสชันผู้ใช้ กรุณาเข้าสู่ระบบใหม่');
+ if(!authUser){
+  throw new Error('ยังไม่พบเซสชันผู้ใช้ กรุณาเข้าสู่ระบบใหม่');
+ }
+
  if(project.supabaseId){
   if(project.deletedAt){
-   const {error}=await taskspaceSupabase.rpc('taskspace_soft_delete_project',{_project_id:project.supabaseId,_deleted_at:project.deletedAt});
+   const {error}=await taskspaceSupabase.rpc('taskspace_soft_delete_project',{
+    _project_id:project.supabaseId,
+    _deleted_at:project.deletedAt
+   });
+
    if(error)throw error;
   }else{
-   const {error}=await taskspaceSupabase.from('projects').update({name:project.name,description:project.desc||null,due_date:project.deadline||null}).eq('id',project.supabaseId);
+   const {error}=await taskspaceSupabase
+    .from('projects')
+    .update({
+     name:project.name,
+     description:project.desc||null,
+     due_date:project.deadline||null
+    })
+    .eq('id',project.supabaseId);
+
    if(error)throw error;
   }
  }else{
-
+  // Project creation is scoped directly by project_members, not by a workspace.
   const {data,error}=await taskspaceSupabase.rpc('create_project',{
    _name:project.name,
    _description:project.desc||null,
-   _due_date:project.deadline||null,
-
+   _due_date:project.deadline||null
   });
+
   if(error)throw error;
+
   const projectId=typeof data==='string'?data:data?.id;
-  if(!projectId)throw new Error('สร้างโปรเจกต์ไม่สำเร็จ: เซิร์ฟเวอร์ไม่ได้ส่งรหัสโปรเจกต์กลับมา');
-  project.supabaseId=projectId;project.createdBy=authUser.id;
-  if(project.deletedAt){const {error:deleteError}=await taskspaceSupabase.rpc('taskspace_soft_delete_project',{_project_id:projectId,_deleted_at:project.deletedAt});if(deleteError)throw deleteError;}
+  if(!projectId){
+   throw new Error('สร้างโปรเจกต์ไม่สำเร็จ: เซิร์ฟเวอร์ไม่ได้ส่งรหัสโปรเจกต์กลับมา');
+  }
+
+  project.supabaseId=projectId;
+  project.createdBy=authUser.id;
+
+  if(project.deletedAt){
+   const {error:deleteError}=await taskspaceSupabase.rpc('taskspace_soft_delete_project',{
+    _project_id:projectId,
+    _deleted_at:project.deletedAt
+   });
+
+   if(deleteError)throw deleteError;
+  }
  }
- if(syncFavorite)await syncProjectFavorite(project);
+
+ if(syncFavorite){
+  await syncProjectFavorite(project);
+ }
+
  save();
 }
 async function syncProjectsWithSupabase(){
  if(!authUser)return;
- // The projects query is authoritative for visibility. A favorite-read failure
- // must never prevent shared projects from being loaded.
- const {data:remoteRows,error:remoteError}=await taskspaceSupabase.from('projects').select('id,name,description,due_date,created_by,deleted_at').order('created_at');
- if(remoteError)throw remoteError;
- const {data:favoriteRows,error:favoriteError}=await taskspaceSupabase.from('project_favorites').select('project_id').eq('user_id',authUser.id);
- const favoriteSyncAvailable=!favoriteError;
- if(favoriteError)console.warn('Taskspace favorite sync failed; project loading will continue:',favoriteError);
- const allRemoteById=new Map((remoteRows||[]).map(row=>[row.id,row]));
- const remoteById=new Map((remoteRows||[]).filter(row=>!row.deleted_at).map(row=>[row.id,row]));
- const favoriteIds=new Set((favoriteRows||[]).map(row=>row.project_id));
 
- // Remote state wins over stale local deletion markers. A project deleted on
- // the server stays hidden; an active shared project must not be hidden by an
- // old local cache entry on another member's device.
- for(const project of projects){
-  if(!project.supabaseId)continue;
-  const remote=allRemoteById.get(project.supabaseId);
-  if(remote?.deleted_at)project.deletedAt=remote.deleted_at;
-  else if(remote&&!remote.deleted_at)delete project.deletedAt;
+ // Project membership determines visibility. A favorite-read failure must not
+ // prevent shared projects from loading.
+ const {data:remoteRows,error:remoteError}=await taskspaceSupabase
+  .from('projects')
+  .select('id,name,description,due_date,created_by,deleted_at')
+  .order('created_at');
+
+ if(remoteError)throw remoteError;
+
+ const {data:favoriteRows,error:favoriteError}=await taskspaceSupabase
+  .from('project_favorites')
+  .select('project_id')
+  .eq('user_id',authUser.id);
+
+ const favoriteSyncAvailable=!favoriteError;
+ if(favoriteError){
+  console.warn('Taskspace favorite sync failed; project loading will continue:',favoriteError);
  }
 
- // Create only local projects that have not been synced yet. Resolve the
- // Personal Workspace once, then create independent projects concurrently.
- const pending=projects.filter(p=>!p.deletedAt&&!p.supabaseId&&!p.localSeed);
- if(pending.length){
+ const allRemoteById=new Map((remoteRows||[]).map(row=>[row.id,row]));
+ const remoteById=new Map(
+  (remoteRows||[])
+   .filter(row=>!row.deleted_at)
+   .map(row=>[row.id,row])
+ );
+ const favoriteIds=new Set((favoriteRows||[]).map(row=>row.project_id));
 
+ // Server deletion wins over an older local cache. Active shared projects
+ // must remain visible even if another device has stale local state.
+ for(const project of projects){
+  if(!project.supabaseId)continue;
+
+  const remote=allRemoteById.get(project.supabaseId);
+
+  if(remote?.deleted_at){
+   project.deletedAt=remote.deleted_at;
+  }else if(remote){
+   delete project.deletedAt;
+  }
+ }
+
+ // Upload only local projects that have never been synced.
+ const pending=projects.filter(project=>
+  !project.deletedAt&&
+  !project.supabaseId&&
+  !project.localSeed
+ );
+
+ if(pending.length){
   await Promise.all(pending.map(async project=>{
    const {data,error}=await taskspaceSupabase.rpc('create_project',{
     _name:project.name,
     _description:project.desc||null,
-    _due_date:project.deadline||null,
-
+    _due_date:project.deadline||null
    });
+
    if(error)throw error;
+
    const projectId=typeof data==='string'?data:data?.id;
-   if(!projectId)throw new Error('สร้างโปรเจกต์ไม่สำเร็จ: เซิร์ฟเวอร์ไม่ได้ส่งรหัสโปรเจกต์กลับมา');
+   if(!projectId){
+    throw new Error('สร้างโปรเจกต์ไม่สำเร็จ: เซิร์ฟเวอร์ไม่ได้ส่งรหัสโปรเจกต์กลับมา');
+   }
+
    project.supabaseId=projectId;
    project.createdBy=authUser.id;
-   remoteById.set(projectId,{id:projectId,name:project.name,description:project.desc||null,due_date:project.deadline||null,created_by:authUser.id});
+
+   remoteById.set(projectId,{
+    id:projectId,
+    name:project.name,
+    description:project.desc||null,
+    due_date:project.deadline||null,
+    created_by:authUser.id
+   });
   }));
  }
 
- // Reconcile favorites only when the per-user favorites query succeeded.
+ // Reconcile favorites only if the favorite query succeeded.
  if(favoriteSyncAvailable){
   const favoriteWrites=[];
+
   for(const project of projects){
    if(!project.supabaseId||!remoteById.has(project.supabaseId))continue;
+
    const isFavorite=favoriteIds.has(project.supabaseId);
+
    if(project.favorite&&!isFavorite){
-    favoriteWrites.push(taskspaceSupabase.from('project_favorites').insert({project_id:project.supabaseId,user_id:authUser.id}).then(({error})=>{if(error)throw error;}));
+    favoriteWrites.push(
+     taskspaceSupabase
+      .from('project_favorites')
+      .insert({project_id:project.supabaseId,user_id:authUser.id})
+      .then(({error})=>{
+       if(error)throw error;
+      })
+    );
+
     favoriteIds.add(project.supabaseId);
    }else if(!project.favorite&&isFavorite){
-    favoriteWrites.push(taskspaceSupabase.from('project_favorites').delete().eq('project_id',project.supabaseId).eq('user_id',authUser.id).then(({error})=>{if(error)throw error;}));
+    favoriteWrites.push(
+     taskspaceSupabase
+      .from('project_favorites')
+      .delete()
+      .eq('project_id',project.supabaseId)
+      .eq('user_id',authUser.id)
+      .then(({error})=>{
+       if(error)throw error;
+      })
+    );
+
     favoriteIds.delete(project.supabaseId);
    }
   }
+
   await Promise.all(favoriteWrites);
  }
 
- // Merge every active project returned by RLS, including projects created by
- // other members and projects not previously cached on this device.
+ // Merge every active project returned by RLS, including shared projects
+ // that are not yet present in this browser's local cache.
  for(const row of remoteById.values()){
   let local=projects.find(project=>project.supabaseId===row.id);
+
   if(!local){
-   local={id:Date.now()+Math.floor(Math.random()*100000),supabaseId:row.id,createdBy:row.created_by,name:row.name,desc:row.description||'',deadline:row.due_date||'',favorite:favoriteIds.has(row.id)};
+   local={
+    id:Date.now()+Math.floor(Math.random()*100000),
+    supabaseId:row.id,
+    createdBy:row.created_by,
+    name:row.name,
+    desc:row.description||'',
+    deadline:row.due_date||'',
+    favorite:favoriteIds.has(row.id)
+   };
+
    projects.push(local);
-  }else{
-   local.createdBy=row.created_by;
-   local.name=row.name;
-   local.desc=row.description||'';
-   local.deadline=row.due_date||'';
-   delete local.deletedAt;
-   if(favoriteSyncAvailable)local.favorite=favoriteIds.has(row.id);
+   continue;
+  }
+
+  local.createdBy=row.created_by;
+  local.name=row.name;
+  local.desc=row.description||'';
+  local.deadline=row.due_date||'';
+
+  delete local.deletedAt;
+
+  if(favoriteSyncAvailable){
+   local.favorite=favoriteIds.has(row.id);
   }
  }
+
  save();
 }
-
 const daysUntil=date=>Math.round((new Date(date+'T00:00:00')-new Date(todayISO()+'T00:00:00'))/86400000);
 const projectMembersFor=id=>projectMembers.filter(m=>Number(m.projectId)===Number(id)&&m.status!=='removed');
 function ensureOwner(id){
