@@ -480,6 +480,20 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
   participantRows=data||[];
  }
 
+ let progressRows=[];
+ if(taskIds.length){
+  const {data,error}=await taskspaceSupabase.from('task_member_progress')
+   .select('task_id,user_id,progress,updated_at').in('task_id',taskIds);
+  if(error)throw error;
+  progressRows=data||[];
+ }
+ const progressByTask=new Map();
+ progressRows.forEach(row=>{
+  const identity=maps.userToEmail.get(row.user_id)||('user:'+row.user_id);
+  if(!progressByTask.has(row.task_id))progressByTask.set(row.task_id,{});
+  progressByTask.get(row.task_id)[identity]=Number(row.progress)||0;
+ });
+
  const editorsByTask=new Map();
  participantRows.forEach(row=>{
   if(!row.can_edit)return;
@@ -506,7 +520,8 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
    assignees:editors,workers:[],editors,
    reminder:row.reminder_days==null?'none':String(row.reminder_days),
    color:row.color||'#2878e5',status:row.status||'todo',
-   progress:Math.max(0,Math.min(100,Number(row.progress)||0))
+   progress:Math.max(0,Math.min(100,Number(row.progress)||0)),
+   memberProgress:progressByTask.get(row.id)||{}
   };
   if(local)Object.assign(local,mapped);
   else tasks.push(mapped);
@@ -526,65 +541,32 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
  * If another editor updates the task concurrently, the server value wins.
  */
 async function updateOwnTaskProgress(task, value) {
-  if (!task || !canUpdateProgress(task)) {
-    throw new Error('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');
-  }
-
-  const nextProgress = Number(value);
-
-  if (
-    !Number.isInteger(nextProgress) ||
-    nextProgress < 0 ||
-    nextProgress > 100
-  ) {
-    throw new Error('ความคืบหน้าต้องเป็นจำนวนเต็มตั้งแต่ 0 ถึง 100');
-  }
-
-  if (nextProgress === 100 && String(task.date || '') > todayISO()) {
-    throw new Error('ยังส่งงานไม่ได้ งานนี้เริ่มได้ตั้งแต่วันที่ ' + formatDate(task.date));
-  }
-
-  const previousProgress = Number(task.progress) || 0;
-
-  task.progress = nextProgress;
-  task.status = statusFor(task);
+  if (!task || !canUpdateProgress(task)) throw new Error('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');
+  const nextProgress=Number(value);
+  if(!Number.isInteger(nextProgress)||nextProgress<0||nextProgress>100)throw new Error('ความคืบหน้าต้องเป็นจำนวนเต็มตั้งแต่ 0 ถึง 100');
+  if(nextProgress===100&&String(task.date||'')>todayISO())throw new Error('ยังส่งงานไม่ได้ งานนี้เริ่มได้ตั้งแต่วันที่ '+formatDate(task.date));
+  const identity=currentEmail();
+  const previousOwn=memberProgressOf(task,identity);
+  const previousAggregate=Number(task.progress)||0;
+  task.memberProgress||={};
+  task.memberProgress[identity]=nextProgress;
+  task.progress=overallProgress(task);
+  task.status=statusFor(task);
   save();
-
-  try {
-    if (task.supabaseId) {
-      const { error } = await taskspaceSupabase.rpc(
-        'taskspace_set_task_progress',
-        {
-          _task_id: task.supabaseId,
-          _progress: nextProgress
-        }
-      );
-
-      if (error) throw error;
-
-      // Read back the canonical value in case another editor updated it.
-      const { data, error: readError } = await taskspaceSupabase
-        .from('tasks')
-        .select('progress, status')
-        .eq('id', task.supabaseId)
-        .maybeSingle();
-
-      if (readError) throw readError;
-      if (!data) {
-        throw new Error('ไม่พบงานบนเซิร์ฟเวอร์');
-      }
-
-      task.progress = Number(data.progress);
-      task.status = data.status || statusFor(task);
-    }
-  } catch (error) {
-    task.progress = previousProgress;
-    task.status = statusFor(task);
-    save();
-
-    throw error;
+  try{
+   if(task.supabaseId){
+    const {data,error}=await taskspaceSupabase.rpc('taskspace_set_my_task_progress',{_task_id:task.supabaseId,_progress:nextProgress});
+    if(error)throw error;
+    task.progress=Number(data??task.progress);
+    task.status=statusFor(task);
+   }
+  }catch(error){
+   task.memberProgress[identity]=previousOwn;
+   task.progress=previousAggregate;
+   task.status=statusFor(task);
+   save();
+   throw error;
   }
-
   save();
 }
 let taskRealtimeChannel=null,taskRealtimeTimer=null,taskRealtimeBusy=false,taskRealtimeQueued=false,taskSyncFallback=null;
@@ -593,6 +575,7 @@ function startTaskRealtime(){
  taskRealtimeChannel=taskspaceSupabase.channel('taskspace-shared-tasks-'+authUser.id)
   .on('postgres_changes',{event:'*',schema:'public',table:'tasks'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'task_participants'},()=>refreshTasksFromRealtime())
+  .on('postgres_changes',{event:'*',schema:'public',table:'task_member_progress'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'projects'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'project_members'},()=>refreshTasksFromRealtime())
   .on('postgres_changes',{event:'*',schema:'public',table:'task_notification_preferences',filter:'user_id=eq.'+authUser.id},()=>syncTaskNotificationPreferences({uploadLegacy:false}).then(()=>{if(!document.querySelector('.modal-backdrop.open')){if(document.body.dataset.page==='project')renderProject();else if(document.body.dataset.page==='home')renderHome();}}).catch(error=>console.warn('Notification preference sync failed:',error)))
@@ -916,30 +899,29 @@ function canEditTask(task) {
     .some(identity => taskIdentityMatchesCurrentUser(task, identity));
 }
 
-/** Progress is shared by the task, not stored separately for each member. */
-function canUpdateProgress(task) {
-  return canEditTask(task);
-}
-
-function canSubmitTask(task) {
- return Boolean(
-  task &&
-  canUpdateProgress(task) &&
-  String(task.date || '') <= todayISO() &&
-  Number(task.progress || 0) < 100
- );
-}
-
-function progressOf(task) {
-  return Math.max(0, Math.min(100, Number(task?.progress) || 0));
-}
-
 function taskProgressPeople(task) {
   return task?.editors || task?.assignees || [];
 }
-
+function memberProgressOf(task, identity) {
+  return Math.max(0, Math.min(100, Number(task?.memberProgress?.[identity]) || 0));
+}
+function currentTaskProgress(task) {
+  return memberProgressOf(task, currentEmail());
+}
+// Only assigned editors update their own progress entry.
+function canUpdateProgress(task) {
+  return Boolean(task && taskProgressPeople(task).some(identity => taskIdentityMatchesCurrentUser(task, identity)));
+}
+function canSubmitTask(task) {
+ return Boolean(task && canUpdateProgress(task) && String(task.date || '') <= todayISO() && currentTaskProgress(task) < 100);
+}
+function progressOf(task) {
+  return Math.max(0, Math.min(100, Number(task?.progress) || 0));
+}
 function overallProgress(task) {
-  return progressOf(task);
+  const people = taskProgressPeople(task);
+  if (!people.length) return 0;
+  return Math.round(people.reduce((sum, identity) => sum + memberProgressOf(task, identity), 0) / people.length);
 }
 /**
  * Keeps the UI status derived from the single shared progress value.
@@ -1883,7 +1865,7 @@ $('#deleteTask').onclick=()=>{
 
 $$('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(t=>String(t.id)===b.dataset.submitTask)));
  $$('[data-open-edit]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.openEdit);if(t)openEdit(t);});
- $$('[data-progress-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.progressTask);if(!t||!canUpdateProgress(t))return showNotice('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');askNumber('ใส่เปอร์เซ็นต์ความคืบหน้าของงาน',String(progressOf(t)),async value=>{const n=Number(value);if(!Number.isInteger(n)||n<0||n>100)return showNotice('กรุณาใส่ตัวเลขตั้งแต่ 0 ถึง 100');try{await updateOwnTaskProgress(t,n);renderProject();}catch(error){showNotice('บันทึกความคืบหน้าไม่สำเร็จ: '+error.message);}});});
+ $$('[data-progress-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.progressTask);if(!t||!canUpdateProgress(t))return showNotice('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');askNumber('ใส่เปอร์เซ็นต์ความคืบหน้าของคุณ',String(currentTaskProgress(t)),async value=>{const n=Number(value);if(!Number.isInteger(n)||n<0||n>100)return showNotice('กรุณาใส่ตัวเลขตั้งแต่ 0 ถึง 100');try{await updateOwnTaskProgress(t,n);renderProject();}catch(error){showNotice('บันทึกความคืบหน้าไม่สำเร็จ: '+error.message);}});});
  $$('[data-personal-color]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalColor),'color',el.value);renderProject();});
  $$('[data-personal-reminder]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalReminder),'days',el.value);renderProject();});
  $$('[data-personal-time]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalTime),'time',el.value);save();});
@@ -1910,17 +1892,17 @@ function taskDetailCard(task){
     ${progressBar(percent)}
     ${canSubmitTask(task)?'<button class="btn small primary" data-submit-task="'+task.id+'">ส่งงาน</button>':''}
    </div>
-   <div class="task-people">
+   <div class="task-member-progress-list">
     ${editors.map(identity=>{
-     const member=projectMembers.find(item=>
-      String(item.email||'').toLowerCase()===String(identity).toLowerCase()||
-      String(item.supabaseUserId||item.id||'')===String(identity).replace(/^user:/,'')
-     );
-     return '<span>'+esc(member?.name||identity)+'</span>';
+     const member=projectMembers.find(item=>String(item.email||'').toLowerCase()===String(identity).toLowerCase()||String(item.supabaseUserId||item.id||'')===String(identity).replace(/^user:/,''));
+     const memberName=member?.name||identity;
+     const memberPercent=memberProgressOf(task,identity);
+     const isMe=taskIdentityMatchesCurrentUser(task,identity);
+     return '<div class="task-member-progress"><div class="task-member-progress-heading"><span>'+esc(memberName)+(isMe?' (คุณ)':'')+'</span><strong>'+memberPercent+'%</strong></div>'+progressBar(memberPercent)+'</div>';
     }).join('')}
    </div>
    <div class="task-detail-actions">
-    ${canUpdateProgress(task)?'<button class="text-button" data-progress-task="'+task.id+'">อัปเดตความคืบหน้า</button>':''}
+    ${canUpdateProgress(task)?'<button class="text-button" data-progress-task="'+task.id+'">อัปเดตความคืบหน้าของฉัน</button>':''}
     ${canEditTask(task)?'<button class="text-button" data-open-edit="'+task.id+'">แก้ไข</button>':''}
    </div>
   </article>
