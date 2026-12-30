@@ -535,10 +535,10 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
  save();
 }
 /**
- * Updates the shared task progress value.
+ * Updates the current editor's individual progress.
  *
- * The UI is updated optimistically, then reconciled with the server.
- * If another editor updates the task concurrently, the server value wins.
+ * The UI is updated optimistically, then reconciled with the server aggregate.
+ * If another editor updates concurrently, the server aggregate wins.
  */
 async function updateOwnTaskProgress(task, value) {
   if (!task || !canUpdateProgress(task)) throw new Error('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');
