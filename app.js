@@ -128,7 +128,7 @@ async function syncProjectMembers(project,localProjectId){
  }));
  if(result.isOwner)ensureOwner(localProjectId);
  else if(result.canManage&&!projectMembers.some(member=>Number(member.projectId)===Number(localProjectId)&&['owner','admin'].includes(member.role))){
-  projectMembers.push({id:'workspace-admin-'+localProjectId,projectId:localProjectId,name:profile.name,email:currentEmail(),role:'admin',status:'accepted'});
+  projectMembers.push({id:'project-admin-'+localProjectId,projectId:localProjectId,name:profile.name,email:currentEmail(),role:'admin',status:'accepted'});
  }
  save();
  return result;
@@ -794,8 +794,92 @@ function renderProject(){
  async function refreshTaskAssigneeOptions(){if(project.supabaseId){try{const data=await syncProjectMembers(project,id);const members=Array.isArray(data.members)?data.members:[];if(members.length){projectMembers=projectMembers.filter(member=>Number(member.projectId)!==Number(id));members.forEach(member=>projectMembers.push({id:member.userId||member.id,supabaseUserId:member.userId||member.id,projectId:id,name:member.name||member.email||'สมาชิก',email:String(member.email||'').trim().toLowerCase(),photo:member.avatarUrl||'',role:member.role||'member',isPrimaryOwner:Boolean(member.isPrimaryOwner)||String(member.userId||member.id||'')===String(project.createdBy||''),status:'accepted'}));}}catch(error){console.warn('Task assignee member refresh failed:',error);showNotice('โหลดรายชื่อลูกทีมไม่สำเร็จ: '+error.message);}}refreshProjectActionContext();}
  function refreshTaskAssigneeChoices(){refreshTaskAssigneeOptions().then(()=>{if(!document.getElementById('taskModal')?.classList.contains('open'))return;const selected=Array.from($('input[name="assignees"]',$('#assigneeChoices'))).filter(input=>input.checked).map(input=>input.value);renderChoices('#assigneeChoices','assignees',selected);});}
  async function openCreate(date=todayISO()){editingTask=null;initialTaskReminderSettings=null;$('#taskForm').reset();document.querySelectorAll('#taskForm .field').forEach(field=>field.style.display='');$('#taskForm .form-grid').style.display='';if($('#personalEditTimeField'))$('#personalEditTimeField').style.display='none';const f=$('#taskForm').elements;f.date.value=date;f.deadline.value=date;f.reminder.value='1';f.reminderTime.value='09:00';f.color.value='#2878e5';$('#taskModalTitle').textContent='สร้างงาน';$('#taskModalSubtitle').textContent='กำหนดรายละเอียดและเลือกลูกทีมสำหรับงานนี้';$('#saveTaskBtn').textContent='สร้างงาน';$('#deleteTask').style.display='none';$('#personalReminderSettings').style.display='none';$('#taskCreateMuteField').style.display='';$('#taskCreateMuteNotifications').checked=false;renderChoices('#assigneeChoices','assignees',[currentEmail()]);renderColorPicker();if(document.getElementById('dayModal')?.classList.contains('open'))showModalStep('taskModal','dayModal');else showModalStep('taskModal');refreshTaskAssigneeChoices();}
- async function openEdit(t){if(!canSeeTask(t)){showNotice('คุณไม่มีสิทธิ์แก้ไขงานนี้');return;}const manager=isTaskManager(t);editingTask=t;const f=$('#taskForm').elements;f.title.value=t.title;f.desc.value=t.desc||'';f.date.value=t.date||todayISO();f.deadline.value=t.deadline||t.date||todayISO();f.reminder.value=t.reminder||'none';f.reminderTime.value=myTaskPrefs(t).time||projects.find(p=>Number(p.id)===Number(t.projectId))?.reminderTime||'09:00';f.color.value=t.color||'#2878e5';const taskPref=myTaskPrefs(t);$('#taskPersonalReminderDays').value=taskPref.days??'inherit';$('#taskPersonalReminderTime').value=taskPref.time||'09:00';$('#taskCreateMuteNotifications').checked=Boolean(taskPref.muted);$('#taskCreateMuteField').style.display='';$('#taskModalTitle').textContent='แก้ไขงาน';$('#taskModalSubtitle').textContent=manager?'แก้ไขรายละเอียดงานได้ทั้งหมด':'แก้ไขได้เฉพาะสีและเวลาแจ้งเตือนของคุณ';$('#saveTaskBtn').textContent='บันทึก';$('#deleteTask').style.display=manager?'inline-block':'none';renderChoices('#assigneeChoices','assignees',t.assignees||[]);renderColorPicker(f.color.value);let personalTime=$('#personalEditTime');if(!personalTime){const field=document.createElement('div');field.className='field';field.id='personalEditTimeField';field.innerHTML='<label for="personalEditTime">เวลาแจ้งเตือน (24 ชั่วโมง)</label><input type="text" id="personalEditTime" inputmode="numeric" maxlength="5" data-clock-entry placeholder="HH:MM" pattern="(?:[01]\\d|2[0-3]):[0-5]\\d" value="09:00">';$('#colorPicker').closest('.field').after(field);personalTime=$('#personalEditTime');}const reminderProject=projects.find(p=>Number(p.id)===Number(t.projectId));personalTime.value=myTaskPrefs(t).time||reminderProject?.reminderTime||'09:00';initialTaskReminderSettings=readTaskReminderSettings(manager);document.querySelectorAll('#taskForm .field').forEach(field=>field.style.display=manager?'':'none');$('#colorPicker').closest('.field').style.display='';$('#personalEditTimeField').style.display='none';$('#personalReminderSettings').style.display='';$('#taskForm .form-grid').style.display=manager?'':'none';$('#reminderTimeField').style.display=manager?'':'none';$('#deleteTask').style.display=manager?'inline-block':'none';if(document.getElementById('dayModal')?.classList.contains('open'))showModalStep('taskModal','dayModal');else showModalStep('taskModal');refreshTaskAssigneeChoices();}
- function bindDayTaskActions(){
+ async function openEdit(task){
+ if(!canSeeTask(task)){
+  showNotice('คุณไม่มีสิทธิ์ดูงานนี้');
+  return;
+ }
+
+ const isManager=isTaskManager(task);
+ const canEditDetails=canEditTask(task);
+ editingTask=task;
+
+ const form=$('#taskForm');
+ const fields=form.elements;
+ const taskPreferences=myTaskPrefs(task);
+ const projectSettings=projects.find(item=>Number(item.id)===Number(task.projectId));
+
+ // Populate the form once; visibility below controls which parts this user may edit.
+ fields.title.value=task.title;
+ fields.desc.value=task.desc||'';
+ fields.date.value=task.date||todayISO();
+ fields.deadline.value=task.deadline||task.date||todayISO();
+ fields.reminder.value=task.reminder||'none';
+ fields.reminderTime.value=taskPreferences.time||projectSettings?.reminderTime||'09:00';
+ fields.color.value=task.color||'#2878e5';
+
+ $('#taskPersonalReminderDays').value=taskPreferences.days??'inherit';
+ $('#taskPersonalReminderTime').value=taskPreferences.time||'09:00';
+ $('#taskCreateMuteNotifications').checked=Boolean(taskPreferences.muted);
+
+ $('#taskModalTitle').textContent='แก้ไขงาน';
+ $('#taskModalSubtitle').textContent=isManager
+  ?'แก้ไขรายละเอียดและกำหนดผู้มีสิทธิ์แก้ไขงานได้'
+  :canEditDetails
+   ?'แก้ไขรายละเอียดงานนี้ได้ แต่เปลี่ยนผู้มีสิทธิ์แก้ไขไม่ได้'
+   :'แก้ไขได้เฉพาะสีและการแจ้งเตือนส่วนตัว';
+
+ $('#saveTaskBtn').textContent='บันทึก';
+ $('#deleteTask').style.display=isManager?'inline-block':'none';
+
+ renderChoices('#assigneeChoices','assignees',task.assignees||[]);
+ renderColorPicker(fields.color.value);
+
+ // Keep the optional personal-time control available for older layouts.
+ let personalTime=$('#personalEditTime');
+ if(!personalTime){
+  const field=document.createElement('div');
+  field.className='field';
+  field.id='personalEditTimeField';
+  field.innerHTML='<label for="personalEditTime">เวลาแจ้งเตือน (24 ชั่วโมง)</label><input type="text" id="personalEditTime" inputmode="numeric" maxlength="5" data-clock-entry placeholder="HH:MM" pattern="(?:[01]\\d|2[0-3]):[0-5]\\d" value="09:00">';
+  $('#colorPicker').closest('.field').after(field);
+  personalTime=$('#personalEditTime');
+ }
+
+ personalTime.value=taskPreferences.time||projectSettings?.reminderTime||'09:00';
+ initialTaskReminderSettings=readTaskReminderSettings(isManager);
+
+ // Project managers can edit every field and manage the editor list.
+ // Task editors can edit task details, but cannot change the editor list.
+ // Other project members can still customize their personal color/reminders.
+ document.querySelectorAll('#taskForm .field').forEach(field=>{
+  field.style.display=canEditDetails?'':'none';
+ });
+
+ $('#colorPicker').closest('.field').style.display='';
+ $('#personalEditTimeField').style.display='none';
+ $('#taskForm .form-grid').style.display=canEditDetails?'':'none';
+ $('#reminderTimeField').style.display=isManager?'':'none';
+ $('#personalReminderSettings').style.display=isManager?'none':'';
+
+ const assigneeField=$('#assigneeChoices')?.closest('.field');
+ if(assigneeField){
+  assigneeField.style.display=isManager?'':'none';
+ }
+
+ $('#taskCreateMuteField').style.display='';
+ $('#deleteTask').style.display=isManager?'inline-block':'none';
+
+ if(document.getElementById('dayModal')?.classList.contains('open')){
+  showModalStep('taskModal','dayModal');
+ }else{
+  showModalStep('taskModal');
+ }
+
+ refreshTaskAssigneeChoices();
+}
+
+function bindDayTaskActions(){
  $$('[data-progress-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.progressTask);if(!t||!canUpdateProgress(t))return showNotice('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');askNumber('ใส่เปอร์เซ็นต์ความคืบหน้าของงาน',String(progressOf(t)),async value=>{const n=Number(value);if(!Number.isInteger(n)||n<0||n>100)return showNotice('กรุณาใส่ตัวเลขตั้งแต่ 0 ถึง 100');try{await updateOwnTaskProgress(t,n);showDayTasks(selectedDay);}catch(error){showNotice('บันทึกความคืบหน้าไม่สำเร็จ: '+error.message);}});});
  $$('[data-open-edit]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.openEdit);if(t)openEdit(t);});
 
