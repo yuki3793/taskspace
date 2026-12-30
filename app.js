@@ -29,13 +29,6 @@ function attachNativePicker(input){
  input.parentNode.insertBefore(wrapper,input);
  wrapper.appendChild(input);
 
- const native=document.createElement('input');
- native.type=isDate?'date':'time';
- native.className='native-picker-input';
- native.tabIndex=-1;
- native.setAttribute('aria-hidden','true');
- native.setAttribute('aria-label',isDate?'เลือกวันที่':'เลือกเวลา');
-
  const button=document.createElement('button');
  button.type='button';
  button.className='picker-trigger';
@@ -45,26 +38,84 @@ function attachNativePicker(input){
   ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>'
   : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
 
- const syncNativeValue=()=>{
-  native.value=isDate?(parseDisplayDate(input.value)||''):(validClock(input.value)?input.value:'');
- };
- button.addEventListener('click',()=>{
-  syncNativeValue();
-  try{
-   if(typeof native.showPicker==='function')native.showPicker();
-   else{native.focus();native.click();}
-  }catch(error){
-   native.focus();
-   native.click();
-  }
- });
- native.addEventListener('change',()=>{
-  if(!native.value)return;
-  input.value=isDate?formatDate(native.value):native.value;
+ if(isDate){
+  const native=document.createElement('input');
+  native.type='date';
+  native.className='native-picker-input';
+  native.tabIndex=-1;
+  native.setAttribute('aria-hidden','true');
+  native.setAttribute('aria-label','เลือกวันที่');
+  button.addEventListener('click',()=>{
+   native.value=parseDisplayDate(input.value)||'';
+   try{
+    if(typeof native.showPicker==='function')native.showPicker();
+    else{native.focus();native.click();}
+   }catch(error){native.focus();native.click();}
+  });
+  native.addEventListener('change',()=>{
+   if(!native.value)return;
+   input.value=formatDate(native.value);
+   input.dispatchEvent(new Event('input',{bubbles:true}));
+   input.dispatchEvent(new Event('change',{bubbles:true}));
+  });
+  wrapper.append(native,button);
+  return;
+ }
+
+ // Explicit 24-hour selectors avoid OS/browser locale switching to AM/PM.
+ const panel=document.createElement('div');
+ panel.className='time-picker-panel';
+ panel.hidden=true;
+ panel.setAttribute('role','group');
+ panel.setAttribute('aria-label','เลือกเวลาแบบ 24 ชั่วโมง');
+
+ const hourLabel=document.createElement('label');
+ hourLabel.textContent='ชั่วโมง';
+ const hourSelect=document.createElement('select');
+ hourSelect.setAttribute('aria-label','ชั่วโมง');
+ for(let hour=0;hour<24;hour++){
+  const option=document.createElement('option');
+  option.value=String(hour).padStart(2,'0');
+  option.textContent=option.value;
+  hourSelect.append(option);
+ }
+ hourLabel.append(hourSelect);
+
+ const minuteLabel=document.createElement('label');
+ minuteLabel.textContent='นาที';
+ const minuteSelect=document.createElement('select');
+ minuteSelect.setAttribute('aria-label','นาที');
+ for(let minute=0;minute<60;minute++){
+  const option=document.createElement('option');
+  option.value=String(minute).padStart(2,'0');
+  option.textContent=option.value;
+  minuteSelect.append(option);
+ }
+ minuteLabel.append(minuteSelect);
+
+ const applyButton=document.createElement('button');
+ applyButton.type='button';
+ applyButton.className='btn small primary';
+ applyButton.textContent='ใช้เวลานี้';
+ applyButton.addEventListener('click',()=>{
+  input.value=hourSelect.value+':'+minuteSelect.value;
   input.dispatchEvent(new Event('input',{bubbles:true}));
   input.dispatchEvent(new Event('change',{bubbles:true}));
+  panel.hidden=true;
  });
- wrapper.append(native,button);
+ panel.append(hourLabel,minuteLabel,applyButton);
+
+ button.addEventListener('click',()=>{
+  const current=validClock(input.value)?input.value:'09:00';
+  const [hour,minute]=current.split(':');
+  hourSelect.value=hour;
+  minuteSelect.value=minute;
+  panel.hidden=!panel.hidden;
+ });
+ document.addEventListener('click',event=>{
+  if(!wrapper.contains(event.target))panel.hidden=true;
+ });
+ wrapper.append(button,panel);
 }
 function scanForPickerInputs(root=document){
  if(root.matches?.('[data-date-entry], [data-clock-entry]'))attachNativePicker(root);
@@ -521,7 +572,12 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
    reminder:row.reminder_days==null?'none':String(row.reminder_days),
    color:row.color||'#2878e5',status:row.status||'todo',
    progress:Math.max(0,Math.min(100,Number(row.progress)||0)),
-   memberProgress:progressByTask.get(row.id)||{}
+   memberProgress:Object.fromEntries(
+     editors.map(identity=>[
+      identity,
+      Number(progressByTask.get(row.id)?.[identity])||0
+     ])
+    )
   };
   if(local)Object.assign(local,mapped);
   else tasks.push(mapped);
