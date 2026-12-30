@@ -644,6 +644,44 @@ button.mini-icon.danger-text{width:32px;height:32px;min-height:32px;padding:0;di
 @media(max-width:650px){.notification-item-actions{width:100%;justify-content:flex-start;margin-left:21px}}
 
 
+
+/* Explicit 24-hour time dropdown. */
+.time-picker-panel{
+ position:absolute;
+ top:calc(100% + 6px);
+ right:0;
+ z-index:40;
+ display:flex;
+ align-items:end;
+ gap:8px;
+ width:max-content;
+ max-width:min(100%,320px);
+ padding:12px;
+ border:1px solid var(--border);
+ border-radius:12px;
+ background:var(--panel);
+ box-shadow:0 12px 32px rgba(0,0,0,.2);
+}
+.time-picker-panel[hidden]{display:none}
+.time-picker-panel label{
+ display:grid;
+ gap:5px;
+ color:var(--muted);
+ font-size:12px;
+}
+.time-picker-panel select{
+ min-width:68px;
+ min-height:40px;
+ padding:6px 8px;
+ border:1px solid var(--border);
+ border-radius:8px;
+ background:var(--surface);
+ color:var(--text);
+ font:inherit;
+ font-variant-numeric:tabular-nums;
+}
+.time-picker-panel .btn{white-space:nowrap;min-height:40px}
+
 /* Native browser popups for date and time fields. */
 .picker-control{position:relative;display:flex;align-items:stretch;width:100%;min-width:0}
 .picker-control>input[data-date-entry],.picker-control>input[data-clock-entry]{flex:1;min-width:0;width:100%;padding-right:48px}
