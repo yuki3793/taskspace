@@ -41,6 +41,9 @@ drop function if exists public.replace_task_participants(
 drop function if exists public.taskspace_set_task_progress(
   uuid, uuid, integer
 );
+drop function if exists public.taskspace_set_task_progress(
+  uuid, integer
+);
 
 -- Replace the task save RPC so it no longer reads or writes roles.
 create or replace function public.save_task_with_editors(
