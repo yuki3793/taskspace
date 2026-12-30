@@ -233,53 +233,123 @@ async function getTaskIdentityMaps(projectIds){
 
  return {emailToUser,userToEmail};
 }
-async function persistTaskToSupabase(task,project,identityMaps){
- if(!authUser||!project?.supabaseId)throw new Error('โปรเจกต์ยังไม่พร้อมซิงก์');
- const maps=identityMaps||await getTaskIdentityMaps([project.supabaseId]);
- const selectedEditors=[...(task.assignees||[]),...(task.workers||[])];
- const editorIds=[...new Set(selectedEditors.map(identity=>maps.emailToUser.get(String(identity).toLowerCase())).filter(Boolean))];
- if(editorIds.length!==selectedEditors.length)throw new Error('มีสมาชิกที่ไม่สามารถระบุบัญชีได้ กรุณาโหลดรายชื่อสมาชิกใหม่');
-
- const row={
-  project_id:project.supabaseId,
-  title:task.title,
-  description:task.desc||null,
-  status:statusFor(task)==='doing'?'in_progress':statusFor(task),
-  progress:Math.max(0,Math.min(100,Number(task.progress)||0)),
-  start_date:task.date||null,
-  due_date:task.deadline||null,
-  assignee_id:editorIds[0]||null,
-  color:task.color||'#2878e5',
-  reminder_days:taskReminderDays(task.reminder)
- };
-
- let taskId=task.supabaseId;
- const creatingTask=!taskId;
-
- // Save the task first; editor permissions are updated in a separate RPC.
- if(taskId){
-  const {data,error}=await taskspaceSupabase.from('tasks').update(row).eq('id',taskId).select('id').maybeSingle();
-  if(error)throw error;
-  if(!data?.id)throw new Error('ไม่มีสิทธิ์แก้ไขงานนี้ หรือไม่พบงานบนเซิร์ฟเวอร์');
- }else{
-  const {data,error}=await taskspaceSupabase.from('tasks').insert({...row,created_by:authUser.id}).select('id').single();
-  if(error)throw error;
-  taskId=data.id;
-  task.supabaseId=taskId;
- }
-
- try{
-  const {error}=await taskspaceSupabase.rpc('replace_task_editors',{_task_id:taskId,_editor_ids:editorIds});
-  if(error)throw error;
- }catch(error){
-  // Roll back a new task if its editor list could not be saved.
-  if(creatingTask){
-   await taskspaceSupabase.from('tasks').update({deleted_at:new Date().toISOString()}).eq('id',taskId);
-   task.supabaseId=null;
+/**
+ * Saves task details without allowing task editors to change the editor list.
+ *
+ * Owners and admins use one RPC so task fields and editor permissions commit
+ * in the same transaction. A task editor can update task details only.
+ * A member creating a task becomes its initial editor through the DB trigger.
+ */
+async function persistTaskToSupabase(task, project, identityMaps) {
+  if (!authUser || !project?.supabaseId) {
+    throw new Error('โปรเจกต์ยังไม่พร้อมซิงก์');
   }
-  throw error;
- }
- return taskId;
+
+  const canManageEditors = isProjectManager(project.id);
+  const taskId = task.supabaseId || null;
+
+  const taskFields = {
+    project_id: project.supabaseId,
+    title: task.title,
+    description: task.desc || null,
+    start_date: task.date || null,
+    due_date: task.deadline || null,
+    color: task.color || '#2878e5',
+    reminder_days: taskReminderDays(task.reminder)
+  };
+
+  // Only project managers may change the editor access list.
+  if (canManageEditors) {
+    const maps = identityMaps ||
+      await getTaskIdentityMaps([project.supabaseId]);
+
+    // Deduplicate before resolving UUIDs. The form may expose the same
+    // person through more than one legacy field.
+    const selectedIdentities = [
+      ...new Set([
+        ...(task.assignees || []),
+        ...(task.workers || [])
+      ].map(identity => String(identity || '').trim().toLowerCase())
+        .filter(Boolean))
+    ];
+
+    const editorIds = selectedIdentities
+      .map(identity => maps.emailToUser.get(identity))
+      .filter(Boolean);
+
+    if (editorIds.length !== selectedIdentities.length) {
+      throw new Error(
+        'มีสมาชิกที่ไม่สามารถระบุบัญชีได้ กรุณาโหลดรายชื่อสมาชิกใหม่'
+      );
+    }
+
+    // The RPC updates the task and its editor list atomically.
+    const { data, error } = await taskspaceSupabase.rpc(
+      'save_task_with_editors',
+      {
+        _task_id: taskId,
+        _project_id: project.supabaseId,
+        _title: task.title,
+        _description: task.desc || null,
+        _progress: taskId ? 0 : Math.max(
+          0,
+          Math.min(100, Number(task.progress) || 0)
+        ),
+        _start_date: task.date || null,
+        _due_date: task.deadline || null,
+        _color: task.color || '#2878e5',
+        _reminder_days: taskReminderDays(task.reminder),
+        _editor_ids: editorIds
+      }
+    );
+
+    if (error) throw error;
+
+    const savedId = typeof data === 'string' ? data : data?.id;
+    if (!savedId) {
+      throw new Error('เซิร์ฟเวอร์ไม่ได้ส่งรหัสงานกลับมา');
+    }
+
+    task.supabaseId = savedId;
+    return savedId;
+  }
+
+  // Task editors must not overwrite progress or assignee permissions while
+  // editing ordinary details. Progress has its own dedicated RPC.
+  if (taskId) {
+    const { data, error } = await taskspaceSupabase
+      .from('tasks')
+      .update(taskFields)
+      .eq('id', taskId)
+      .select('id')
+      .maybeSingle();
+
+    if (error) throw error;
+
+    if (!data?.id) {
+      throw new Error('ไม่มีสิทธิ์แก้ไขงานนี้ หรือไม่พบงานบนเซิร์ฟเวอร์');
+    }
+
+    return taskId;
+  }
+
+  // New non-manager tasks start at 0%. The database trigger grants the
+  // creator edit access without allowing them to assign other editors.
+  const { data, error } = await taskspaceSupabase
+    .from('tasks')
+    .insert({
+      ...taskFields,
+      status: 'todo',
+      progress: 0,
+      created_by: authUser.id
+    })
+    .select('id')
+    .single();
+
+  if (error) throw error;
+
+  task.supabaseId = data.id;
+  return data.id;
 }
 async function syncTasksWithSupabase({uploadLocal=true}={}){
  if(!authUser)return;
@@ -640,16 +710,42 @@ function canSeeTask(t){
  // Task visibility is project-scoped, not assignee-scoped. The remote task query is already protected by Supabase RLS.
  return Boolean(t&&projects.some(project=>Number(project.id)===Number(t.projectId)&&!project.deletedAt));
 }
-function canEditTask(t){
- if(!t)return false;
- if(isProjectManager(t.projectId))return true;
- return (t.editors||t.assignees||[]).some(identity=>taskIdentityMatchesCurrentUser(t,identity));
+/**
+ * Project owners/admins can edit every task. Other members need an explicit
+ * task-level editor entry returned by the database.
+ */
+function canEditTask(task) {
+  if (!task) return false;
+  if (isProjectManager(task.projectId)) return true;
+
+  return (task.editors || task.assignees || [])
+    .some(identity => taskIdentityMatchesCurrentUser(task, identity));
 }
-function canUpdateProgress(t){return canEditTask(t);}
-function canSubmitTask(t){return Boolean(t&&canUpdateProgress(t)&&Number(t.progress||0)<100);}
-function progressOf(t){return Math.max(0,Math.min(100,Number(t?.progress)||0));}
-function taskProgressPeople(t){return t?.editors||t?.assignees||[];}
-function overallProgress(t){return progressOf(t);}
+
+/** Progress is shared by the task, not stored separately for each member. */
+function canUpdateProgress(task) {
+  return canEditTask(task);
+}
+
+function canSubmitTask(task) {
+  return Boolean(
+    task &&
+    canUpdateProgress(task) &&
+    Number(task.progress || 0) < 100
+  );
+}
+
+function progressOf(task) {
+  return Math.max(0, Math.min(100, Number(task?.progress) || 0));
+}
+
+function taskProgressPeople(task) {
+  return task?.editors || task?.assignees || [];
+}
+
+function overallProgress(task) {
+  return progressOf(task);
+}
 function statusFor(t){
  const progress=overallProgress(t);
  return progress>=100?'done':progress>0?'doing':'todo';
@@ -1075,12 +1171,19 @@ async function openCreate(date=todayISO()){
  fields.color.value='#2878e5';
 
  $('#taskModalTitle').textContent='สร้างงาน';
- $('#taskModalSubtitle').textContent='กำหนดรายละเอียดและเลือกลูกทีมสำหรับงานนี้';
+ $('#taskModalSubtitle').textContent=isProjectManager(id)
+  ?'กำหนดรายละเอียดและเลือกผู้มีสิทธิ์แก้ไขงาน'
+  :'กำหนดรายละเอียดงาน';
  $('#saveTaskBtn').textContent='สร้างงาน';
  $('#deleteTask').style.display='none';
  $('#personalReminderSettings').style.display='none';
  $('#taskCreateMuteField').style.display='';
  $('#taskCreateMuteNotifications').checked=false;
+
+ const assigneeField=$('#assigneeChoices')?.closest('.field');
+ if(assigneeField){
+  assigneeField.style.display=isProjectManager(id)?'':'none';
+ }
 
  renderChoices('#assigneeChoices','assignees',[currentEmail()]);
  renderColorPicker();
@@ -1324,7 +1427,9 @@ function showDayTasks(date){
  const formData=new FormData(form);
  const formElements=form.elements;
  const isEditing=Boolean(editingTask);
- const isManager=isEditing&&isTaskManager(editingTask);
+ const isManager=isEditing
+  ?isTaskManager(editingTask)
+  :isProjectManager(id);
  const color=normalizeTaskColor(formElements.namedItem('color')?.value);
 
  if(!color){
@@ -1337,7 +1442,7 @@ function showDayTasks(date){
   return;
  }
 
- const reminderSettings=readTaskReminderSettings(isManager);
+ const reminderSettings=readTaskReminderSettings(!isEditing||isManager);
  if(!validClock(reminderSettings.time)){
   showNotice('กรุณากรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30 หรือ 18:45');
   return;
@@ -1412,9 +1517,12 @@ function showDayTasks(date){
  }
 
  // Only project managers can grant or revoke task-edit access.
- const assignees=isEditing&&!isProjectManager(id)
-  ?[...(editingTask.editors||editingTask.assignees||[])]
-  :$('input[name="assignees"]:checked',form).map(input=>input.value);
+ const canManageEditors=isProjectManager(id);
+ const assignees=canManageEditors
+  ?$('input[name="assignees"]:checked',form).map(input=>input.value)
+  :isEditing
+   ?[...(editingTask.editors||editingTask.assignees||[])]
+   :[currentEmail()];
 
  const data={
   title:String(formData.get('title')||'').trim(),
