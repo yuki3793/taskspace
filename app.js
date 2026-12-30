@@ -966,10 +966,102 @@ function renderProject(){
   taskPreferences[currentEmail()][taskId]={...preferences};
   write('ts_task_preferences',taskPreferences);
  }
- async function refreshTaskAssigneeOptions(){if(project.supabaseId){try{const data=await syncProjectMembers(project,id);const members=Array.isArray(data.members)?data.members:[];if(members.length){projectMembers=projectMembers.filter(member=>Number(member.projectId)!==Number(id));members.forEach(member=>projectMembers.push({id:member.userId||member.id,supabaseUserId:member.userId||member.id,projectId:id,name:member.name||member.email||'สมาชิก',email:String(member.email||'').trim().toLowerCase(),photo:member.avatarUrl||'',role:member.role||'member',isPrimaryOwner:Boolean(member.isPrimaryOwner)||String(member.userId||member.id||'')===String(project.createdBy||''),status:'accepted'}));}}catch(error){console.warn('Task assignee member refresh failed:',error);showNotice('โหลดรายชื่อลูกทีมไม่สำเร็จ: '+error.message);}}refreshProjectActionContext();}
- function refreshTaskAssigneeChoices(){refreshTaskAssigneeOptions().then(()=>{if(!document.getElementById('taskModal')?.classList.contains('open'))return;const selected=Array.from($('input[name="assignees"]',$('#assigneeChoices'))).filter(input=>input.checked).map(input=>input.value);renderChoices('#assigneeChoices','assignees',selected);});}
- async function openCreate(date=todayISO()){editingTask=null;initialTaskReminderSettings=null;$('#taskForm').reset();document.querySelectorAll('#taskForm .field').forEach(field=>field.style.display='');$('#taskForm .form-grid').style.display='';if($('#personalEditTimeField'))$('#personalEditTimeField').style.display='none';const f=$('#taskForm').elements;f.date.value=date;f.deadline.value=date;f.reminder.value='1';f.reminderTime.value='09:00';f.color.value='#2878e5';$('#taskModalTitle').textContent='สร้างงาน';$('#taskModalSubtitle').textContent='กำหนดรายละเอียดและเลือกลูกทีมสำหรับงานนี้';$('#saveTaskBtn').textContent='สร้างงาน';$('#deleteTask').style.display='none';$('#personalReminderSettings').style.display='none';$('#taskCreateMuteField').style.display='';$('#taskCreateMuteNotifications').checked=false;renderChoices('#assigneeChoices','assignees',[currentEmail()]);renderColorPicker();if(document.getElementById('dayModal')?.classList.contains('open'))showModalStep('taskModal','dayModal');else showModalStep('taskModal');refreshTaskAssigneeChoices();}
- async function openEdit(task){
+ async function refreshTaskAssigneeOptions(){
+ if(project.supabaseId){
+  try{
+   const result=await syncProjectMembers(project,id);
+   const members=Array.isArray(result.members)?result.members:[];
+
+   if(members.length){
+    projectMembers=projectMembers.filter(member=>{
+     return Number(member.projectId)!==Number(id);
+    });
+
+    members.forEach(member=>{
+     const userId=member.userId||member.id;
+
+     projectMembers.push({
+      id:userId,
+      supabaseUserId:userId,
+      projectId:id,
+      name:member.name||member.email||'สมาชิก',
+      email:String(member.email||'').trim().toLowerCase(),
+      photo:member.avatarUrl||'',
+      role:member.role||'member',
+      isPrimaryOwner:Boolean(member.isPrimaryOwner)||
+       String(userId||'')===String(project.createdBy||''),
+      status:'accepted'
+     });
+    });
+   }
+  }catch(error){
+   console.warn('Task assignee member refresh failed:',error);
+   showNotice('โหลดรายชื่อลูกทีมไม่สำเร็จ: '+error.message);
+  }
+ }
+
+ refreshProjectActionContext();
+}
+
+function refreshTaskAssigneeChoices(){
+ refreshTaskAssigneeOptions().then(()=>{
+  const modal=document.getElementById('taskModal');
+  if(!modal?.classList.contains('open'))return;
+
+  const selected=$('input[name="assignees"]',$('#assigneeChoices'))
+   .filter(input=>input.checked)
+   .map(input=>input.value);
+
+  renderChoices('#assigneeChoices','assignees',selected);
+ });
+}
+
+async function openCreate(date=todayISO()){
+ editingTask=null;
+ initialTaskReminderSettings=null;
+
+ const form=$('#taskForm');
+ form.reset();
+
+ document.querySelectorAll('#taskForm .field').forEach(field=>{
+  field.style.display='';
+ });
+
+ $('#taskForm .form-grid').style.display='';
+
+ if($('#personalEditTimeField')){
+  $('#personalEditTimeField').style.display='none';
+ }
+
+ const fields=form.elements;
+ fields.date.value=date;
+ fields.deadline.value=date;
+ fields.reminder.value='1';
+ fields.reminderTime.value='09:00';
+ fields.color.value='#2878e5';
+
+ $('#taskModalTitle').textContent='สร้างงาน';
+ $('#taskModalSubtitle').textContent='กำหนดรายละเอียดและเลือกลูกทีมสำหรับงานนี้';
+ $('#saveTaskBtn').textContent='สร้างงาน';
+ $('#deleteTask').style.display='none';
+ $('#personalReminderSettings').style.display='none';
+ $('#taskCreateMuteField').style.display='';
+ $('#taskCreateMuteNotifications').checked=false;
+
+ renderChoices('#assigneeChoices','assignees',[currentEmail()]);
+ renderColorPicker();
+
+ if(document.getElementById('dayModal')?.classList.contains('open')){
+  showModalStep('taskModal','dayModal');
+ }else{
+  showModalStep('taskModal');
+ }
+
+ refreshTaskAssigneeChoices();
+}
+
+
+async function openEdit(task){
  if(!canSeeTask(task)){
   showNotice('คุณไม่มีสิทธิ์ดูงานนี้');
   return;
