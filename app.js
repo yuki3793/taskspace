@@ -99,15 +99,6 @@ async function syncTaskNotificationPreferences({uploadLegacy=true}={}){if(!authU
 const save=()=>{write('ts_projects',projects);write('ts_tasks',tasks);write('ts_profile',profile);write('ts_project_members',projectMembers);write('ts_notifications',notifications);write('ts_recent_colors_'+currentEmail(),recentColors);write('ts_task_preferences',taskPreferences);};
 function applyTheme(){const systemDark=window.matchMedia?.('(prefers-color-scheme: dark)').matches??false;const activeTheme=themePreference==='system'?(systemDark?'dark':'light'):themePreference;document.documentElement.dataset.theme=activeTheme;document.documentElement.dataset.themePreference=themePreference;}
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(themePreference==='system')applyTheme();});
-async function getPersonalWorkspaceId(){
- const {data,error}=await taskspaceSupabase.from('workspaces').select('id').eq('created_by',authUser.id).eq('kind','personal').is('deleted_at',null).maybeSingle();
- if(error)throw error;
- if(data?.id)return data.id;
- const {data:workspaceId,error:ensureError}=await taskspaceSupabase.rpc('ensure_personal_workspace');
- if(ensureError)throw ensureError;
- if(!workspaceId)throw new Error('เซิร์ฟเวอร์สร้าง Personal Workspace ไม่สำเร็จ');
- return workspaceId;
-}
 async function callProjectInvitations(payload){
  const {data,error}=await taskspaceSupabase.functions.invoke('project-invitations',{body:payload});
  if(error){
@@ -305,12 +296,10 @@ async function persistProjectToSupabase(project,{syncFavorite=true}={}){
    if(error)throw error;
   }
  }else{
-  const workspaceId=await getPersonalWorkspaceId();
   const {data,error}=await taskspaceSupabase.rpc('create_project',{
    _name:project.name,
    _description:project.desc||null,
-   _due_date:project.deadline||null,
-   _workspace_id:workspaceId
+   _due_date:project.deadline||null
   });
   if(error)throw error;
   const projectId=typeof data==='string'?data:data?.id;
@@ -344,17 +333,15 @@ async function syncProjectsWithSupabase(){
   else if(remote&&!remote.deleted_at)delete project.deletedAt;
  }
 
- // Create only local projects that have not been synced yet. Resolve the
- // Personal Workspace once, then create independent projects concurrently.
+ // Create only local projects that have not been synced yet.
+ // The current create_project RPC accepts name, description and due date only.
  const pending=projects.filter(p=>!p.deletedAt&&!p.supabaseId&&!p.localSeed);
  if(pending.length){
-  const workspaceId=await getPersonalWorkspaceId();
   await Promise.all(pending.map(async project=>{
    const {data,error}=await taskspaceSupabase.rpc('create_project',{
     _name:project.name,
     _description:project.desc||null,
-    _due_date:project.deadline||null,
-    _workspace_id:workspaceId
+    _due_date:project.deadline||null
    });
    if(error)throw error;
    const projectId=typeof data==='string'?data:data?.id;
@@ -636,7 +623,7 @@ function renderProject(){
  
   $('#prevMonth').onclick=()=>{viewDate=new Date(year,month-(calendarViewMode==='year'?12:1),1);renderProject();};$('#nextMonth').onclick=()=>{viewDate=new Date(year,month+(calendarViewMode==='year'?12:1),1);renderProject();};$('#todayBtn').onclick=()=>{viewDate=new Date();calendarViewMode='month';renderProject();};$('#monthViewBtn').onclick=()=>{calendarViewMode='month';renderProject();};$('#yearViewBtn').onclick=()=>{calendarViewMode='year';renderProject();};$$('[data-open-year-month]').forEach(button=>button.onclick=()=>{viewDate=new Date(year,Number(button.dataset.openYearMonth),1);calendarViewMode='month';renderProject();});
  let memberOptions=[],choiceMarkupVersion=0,renderedChoiceVersion=-1,colorPickerSignature='';
- function refreshProjectActionContext(){memberOptions=projectMembersFor(id).filter(member=>!member.isPrimaryOwner&&String(member.supabaseUserId||'')!==String(project.createdBy||'')&&String(member.email||'').trim());choiceMarkupVersion++;}
+ function refreshProjectActionContext(){memberOptions=projectMembersFor(id).filter(member=>String(member.email||'').trim());choiceMarkupVersion++;}
  refreshProjectActionContext();
  function renderChoices(container,name,selected=[]){
   const host=$(container),selectedSet=new Set(selected.map(x=>String(x).toLowerCase()));
@@ -659,8 +646,8 @@ function renderProject(){
  }
  function setColor(c){$('#taskForm').elements.color.value=c;$$('[data-pick-color]').forEach(b=>b.classList.toggle('selected',b.dataset.pickColor.toLowerCase()===String(c).toLowerCase()));const pickerColor=$('#customColor');if(pickerColor)pickerColor.value=c;}
  let editingTask=null;
- async function refreshTaskAssigneeOptions(){if(project.supabaseId){try{const data=await syncProjectMembers(project,id);const members=Array.isArray(data.members)?data.members:[];if(members.length){projectMembers=projectMembers.filter(member=>Number(member.projectId)!==Number(id));members.forEach(member=>projectMembers.push({id:member.userId||member.id,supabaseUserId:member.userId||member.id,projectId:id,name:member.name||member.email||'สมาชิก',email:String(member.email||'').trim().toLowerCase(),photo:member.avatarUrl||'',role:member.role||'member',isPrimaryOwner:Boolean(member.isPrimaryOwner)||String(member.userId||member.id||'')===String(project.createdBy||''),status:'accepted'}));}}catch(error){console.warn('Task assignee member refresh failed:',error);showNotice('โหลดรายชื่อลูกทีมไม่สำเร็จ: '+error.message);}}refreshProjectActionContext();}
- function refreshTaskAssigneeChoices(){refreshTaskAssigneeOptions().then(()=>{if(!document.getElementById('taskModal')?.classList.contains('open'))return;const selected=Array.from($('input[name="assignees"]',$('#assigneeChoices'))).filter(input=>input.checked).map(input=>input.value);renderChoices('#assigneeChoices','assignees',selected);});}
+ async function refreshTaskAssigneeOptions(){if(project.supabaseId){try{const cachedOwner=projectMembersFor(id).find(member=>member.isPrimaryOwner||member.role==='owner'||String(member.supabaseUserId||member.id||'')===String(project.createdBy||''));const data=await syncProjectMembers(project,id);const members=Array.isArray(data.members)?data.members:[];if(members.length){projectMembers=projectMembers.filter(member=>Number(member.projectId)!==Number(id));if(cachedOwner)projectMembers.push({...cachedOwner,projectId:id});members.forEach(member=>{const email=String(member.email||'').trim().toLowerCase();if(!email)return;const existing=projectMembers.find(item=>Number(item.projectId)===Number(id)&&String(item.email||'').toLowerCase()===email);const mapped={id:member.userId||member.id,supabaseUserId:member.userId||member.id,projectId:id,name:member.name||member.email||'สมาชิก',email,photo:member.avatarUrl||'',role:member.role||'member',isPrimaryOwner:Boolean(member.isPrimaryOwner)||String(member.userId||member.id||'')===String(project.createdBy||''),status:'accepted'};if(existing)Object.assign(existing,mapped);else projectMembers.push(mapped);});}}catch(error){console.warn('Task assignee member refresh failed:',error);showNotice('โหลดรายชื่อลูกทีมไม่สำเร็จ: '+error.message);}}refreshProjectActionContext();}
+ function refreshTaskAssigneeChoices(){const selectedBeforeRefresh=Array.from($('input[name="assignees"]',$('#assigneeChoices'))).filter(input=>input.checked).map(input=>input.value);const intendedSelection=selectedBeforeRefresh.length?selectedBeforeRefresh:(editingTask?.assignees||[currentEmail()]);refreshTaskAssigneeOptions().then(()=>{if(!document.getElementById('taskModal')?.classList.contains('open'))return;renderChoices('#assigneeChoices','assignees',intendedSelection);});}
  async function openCreate(date=todayISO()){editingTask=null;$('#taskForm').reset();document.querySelectorAll('#taskForm .field').forEach(field=>field.style.display='');$('#taskForm .form-grid').style.display='';if($('#personalEditTimeField'))$('#personalEditTimeField').style.display='none';const f=$('#taskForm').elements;f.date.value=date;f.deadline.value=date;f.reminder.value='1';f.reminderTime.value='09:00';f.color.value='#2878e5';$('#taskModalTitle').textContent='สร้างงาน';$('#taskModalSubtitle').textContent='กำหนดรายละเอียดและเลือกลูกทีมสำหรับงานนี้';$('#saveTaskBtn').textContent='สร้างงาน';$('#deleteTask').style.display='none';$('#personalReminderSettings').style.display='none';renderChoices('#assigneeChoices','assignees',[currentEmail()]);renderColorPicker();if(document.getElementById('dayModal')?.classList.contains('open'))showModalStep('taskModal','dayModal');else showModalStep('taskModal');refreshTaskAssigneeChoices();}
  async function openEdit(t){if(!canSeeTask(t)){showNotice('คุณไม่มีสิทธิ์แก้ไขงานนี้');return;}const manager=isTaskManager(t);editingTask=t;const f=$('#taskForm').elements;f.title.value=t.title;f.desc.value=t.desc||'';f.date.value=t.date||todayISO();f.deadline.value=t.deadline||t.date||todayISO();f.reminder.value=t.reminder||'none';f.reminderTime.value=myTaskPrefs(t).time||projects.find(p=>Number(p.id)===Number(t.projectId))?.reminderTime||'09:00';f.color.value=t.color||'#2878e5';const taskPref=myTaskPrefs(t);$('#taskPersonalReminderDays').value=taskPref.days??'inherit';$('#taskPersonalReminderTime').value=taskPref.time||'09:00';$('#taskMuteNotifications').checked=Boolean(taskPref.muted);$('#taskModalTitle').textContent='แก้ไขงาน';$('#taskModalSubtitle').textContent=manager?'แก้ไขรายละเอียดงานได้ทั้งหมด':'แก้ไขได้เฉพาะสีและเวลาแจ้งเตือนของคุณ';$('#saveTaskBtn').textContent='บันทึก';$('#deleteTask').style.display=manager?'inline-block':'none';renderChoices('#assigneeChoices','assignees',t.assignees||[]);renderColorPicker(f.color.value);let personalTime=$('#personalEditTime');if(!personalTime){const field=document.createElement('div');field.className='field';field.id='personalEditTimeField';field.innerHTML='<label for="personalEditTime">เวลาแจ้งเตือน (24 ชั่วโมง)</label><input type="text" id="personalEditTime" inputmode="numeric" maxlength="5" data-clock-entry placeholder="HH:MM" pattern="(?:[01]\\d|2[0-3]):[0-5]\\d" value="09:00">';$('#colorPicker').closest('.field').after(field);personalTime=$('#personalEditTime');}const reminderProject=projects.find(p=>Number(p.id)===Number(t.projectId));personalTime.value=myTaskPrefs(t).time||reminderProject?.reminderTime||'09:00';document.querySelectorAll('#taskForm .field').forEach(field=>field.style.display=manager?'':'none');$('#colorPicker').closest('.field').style.display='';$('#personalEditTimeField').style.display='none';$('#personalReminderSettings').style.display='';$('#taskForm .form-grid').style.display=manager?'':'none';$('#reminderTimeField').style.display=manager?'':'none';$('#deleteTask').style.display=manager?'inline-block':'none';if(document.getElementById('dayModal')?.classList.contains('open'))showModalStep('taskModal','dayModal');else showModalStep('taskModal');refreshTaskAssigneeChoices();}
  function bindDayTaskActions(){
