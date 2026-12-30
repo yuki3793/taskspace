@@ -418,36 +418,69 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
  });
  save();
 }
-async function updateOwnTaskProgress(task,value){
- if(!task||!canUpdateProgress(task))throw new Error('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');
- const nextProgress=Number(value);
- if(!Number.isInteger(nextProgress)||nextProgress<0||nextProgress>100)throw new Error('ความคืบหน้าต้องเป็นจำนวนเต็มตั้งแต่ 0 ถึง 100');
-
- const previousProgress=Number(task.progress)||0;
- task.progress=nextProgress;
- task.status=statusFor(task);
- save();
-
- try{
-  if(task.supabaseId){
-   const {error}=await taskspaceSupabase.rpc('taskspace_set_task_progress',{_task_id:task.supabaseId,_progress:nextProgress});
-   if(error)throw error;
-
-   // Read the canonical task value back before confirming the update.
-   const {data,error:readError}=await taskspaceSupabase.from('tasks')
-    .select('progress,status').eq('id',task.supabaseId).maybeSingle();
-   if(readError)throw readError;
-   if(!data||Number(data.progress)!==nextProgress)throw new Error('เซิร์ฟเวอร์ยังยืนยันความคืบหน้าไม่สำเร็จ');
-   task.progress=Number(data.progress);
-   task.status=data.status||statusFor(task);
+/**
+ * Updates the shared task progress value.
+ *
+ * The UI is updated optimistically, then reconciled with the server.
+ * If another editor updates the task concurrently, the server value wins.
+ */
+async function updateOwnTaskProgress(task, value) {
+  if (!task || !canUpdateProgress(task)) {
+    throw new Error('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');
   }
- }catch(error){
-  task.progress=previousProgress;
-  task.status=statusFor(task);
+
+  const nextProgress = Number(value);
+
+  if (
+    !Number.isInteger(nextProgress) ||
+    nextProgress < 0 ||
+    nextProgress > 100
+  ) {
+    throw new Error('ความคืบหน้าต้องเป็นจำนวนเต็มตั้งแต่ 0 ถึง 100');
+  }
+
+  const previousProgress = Number(task.progress) || 0;
+
+  task.progress = nextProgress;
+  task.status = statusFor(task);
   save();
-  throw error;
- }
- save();
+
+  try {
+    if (task.supabaseId) {
+      const { error } = await taskspaceSupabase.rpc(
+        'taskspace_set_task_progress',
+        {
+          _task_id: task.supabaseId,
+          _progress: nextProgress
+        }
+      );
+
+      if (error) throw error;
+
+      // Read back the canonical value in case another editor updated it.
+      const { data, error: readError } = await taskspaceSupabase
+        .from('tasks')
+        .select('progress, status')
+        .eq('id', task.supabaseId)
+        .maybeSingle();
+
+      if (readError) throw readError;
+      if (!data) {
+        throw new Error('ไม่พบงานบนเซิร์ฟเวอร์');
+      }
+
+      task.progress = Number(data.progress);
+      task.status = data.status || statusFor(task);
+    }
+  } catch (error) {
+    task.progress = previousProgress;
+    task.status = statusFor(task);
+    save();
+
+    throw error;
+  }
+
+  save();
 }
 let taskRealtimeChannel=null,taskRealtimeTimer=null,taskRealtimeBusy=false,taskRealtimeQueued=false,taskSyncFallback=null;
 function startTaskRealtime(){
@@ -698,17 +731,61 @@ function ensureOwner(id){
   save();
  }
 }
-function isProjectManager(id){const project=projects.find(p=>Number(p.id)===Number(id));return Boolean(project&&authUser?.id&&String(project.createdBy||'')===String(authUser.id))||projectMembersFor(id).some(m=>String(m.email||'').toLowerCase()===currentEmail()&&['owner','admin'].includes(m.role));}
+/**
+ * Project owners and admins have project-wide management access.
+ * Task editors do not gain project-wide privileges.
+ */
+function isProjectManager(projectId) {
+  const project = projects.find(
+    item => Number(item.id) === Number(projectId)
+  );
+
+  const isCreator = Boolean(
+    project &&
+    authUser?.id &&
+    String(project.createdBy || '') === String(authUser.id)
+  );
+
+  if (isCreator) return true;
+
+  return projectMembersFor(projectId).some(member => {
+    const isCurrentUser =
+      String(member.email || '').toLowerCase() === currentEmail();
+
+    return isCurrentUser && ['owner', 'admin'].includes(member.role);
+  });
+}
 // Editors may edit their assigned task; project owners/admins retain project-wide access.
-function taskIdentityMatchesCurrentUser(t,identity){
- return Boolean(identity&&(String(identity).toLowerCase()===currentEmail()||String(identity)==='user:'+String(authUser?.id||'')));
+/**
+ * Match both email aliases and UUID fallback identities.
+ * UUID is the stable identity; email is only a legacy display alias.
+ */
+function taskIdentityMatchesCurrentUser(task, identity) {
+  if (!identity) return false;
+
+  const normalizedIdentity = String(identity).toLowerCase();
+  const currentUserId = String(authUser?.id || '');
+
+  return (
+    normalizedIdentity === currentEmail() ||
+    normalizedIdentity === `user:${currentUserId}`
+  );
 }
 function isTaskManager(t){
  return isProjectManager(t?.projectId);
 }
-function canSeeTask(t){
- // Task visibility is project-scoped, not assignee-scoped. The remote task query is already protected by Supabase RLS.
- return Boolean(t&&projects.some(project=>Number(project.id)===Number(t.projectId)&&!project.deletedAt));
+/**
+ * Every active project member can view every task in that project.
+ * Supabase RLS enforces the same rule for remote records.
+ */
+function canSeeTask(task) {
+  return Boolean(
+    task &&
+    projects.some(project =>
+      Number(project.id) === Number(task.projectId) &&
+      !project.deletedAt
+    )
+  );
 }
 /**
  * Project owners/admins can edit every task. Other members need an explicit
@@ -746,9 +823,17 @@ function taskProgressPeople(task) {
 function overallProgress(task) {
   return progressOf(task);
 }
-function statusFor(t){
- const progress=overallProgress(t);
- return progress>=100?'done':progress>0?'doing':'todo';
+/**
+ * Keeps the UI status derived from the single shared progress value.
+ * The database stores the canonical status as todo/in_progress/done.
+ */
+function statusFor(task) {
+  const progress = overallProgress(task);
+
+  if (progress >= 100) return 'done';
+  if (progress > 0) return 'doing';
+
+  return 'todo';
 }
 function notify(title,body,taskId){notifications.unshift({id:Date.now()+Math.random(),title,body,taskId,userEmail:currentEmail(),createdAt:new Date().toISOString(),read:false});save();showBrowserNotification(title,body);}
 function mapRemoteNotification(row){return {id:row.id,title:row.title,body:row.body,taskId:row.task_id,eventKey:row.event_key,userEmail:currentEmail(),createdAt:row.created_at,read:!!row.read_at,remote:true};}
