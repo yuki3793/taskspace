@@ -100,15 +100,7 @@ async function syncTaskNotificationPreferences({uploadLegacy=true}={}){if(!authU
 const save=()=>{write('ts_projects',projects);write('ts_tasks',tasks);write('ts_profile',profile);write('ts_project_members',projectMembers);write('ts_notifications',notifications);write('ts_recent_colors_'+currentEmail(),recentColors);write('ts_task_preferences',taskPreferences);};
 function applyTheme(){const systemDark=window.matchMedia?.('(prefers-color-scheme: dark)').matches??false;const activeTheme=themePreference==='system'?(systemDark?'dark':'light'):themePreference;document.documentElement.dataset.theme=activeTheme;document.documentElement.dataset.themePreference=themePreference;}
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(themePreference==='system')applyTheme();});
-async function getPersonalWorkspaceId(){
- const {data,error}=await taskspaceSupabase.from('workspaces').select('id').eq('created_by',authUser.id).eq('kind','personal').is('deleted_at',null).maybeSingle();
- if(error)throw error;
- if(data?.id)return data.id;
- const {data:workspaceId,error:ensureError}=await taskspaceSupabase.rpc('ensure_personal_workspace');
- if(ensureError)throw ensureError;
- if(!workspaceId)throw new Error('เซิร์ฟเวอร์สร้าง Personal Workspace ไม่สำเร็จ');
- return workspaceId;
-}
+
 async function callProjectInvitations(payload){
  const {data,error}=await taskspaceSupabase.functions.invoke('project-invitations',{body:payload});
  if(error){
@@ -173,27 +165,27 @@ async function getTaskIdentityMaps(projectIds){
 async function persistTaskToSupabase(task,project,identityMaps){
  if(!authUser||!project?.supabaseId)throw new Error('โปรเจกต์ยังไม่พร้อมซิงก์');
  const maps=identityMaps||await getTaskIdentityMaps([project.supabaseId]);
- const emailToUser=maps.emailToUser;
- // Task-level manager assignment is no longer user-selectable. Keep the project creator as the canonical task manager record; project owners/admins retain edit rights through project permissions.
- const managerIds=[project.createdBy||authUser.id];
- const assigneeIds=(task.assignees||[]).map(email=>emailToUser.get(String(email).toLowerCase()));
- const workerIds=[];
- if(managerIds.some(id=>!id))throw new Error('ไม่พบเจ้าของโปรเจกต์สำหรับบันทึกสิทธิ์งาน');
- if(assigneeIds.some(id=>!id))throw new Error('มีผู้รับผิดชอบที่ไม่ได้เป็นสมาชิกโปรเจกต์แล้ว กรุณาเลือกสมาชิกใหม่');
+ const selectedEditors=[...(task.assignees||[]),...(task.workers||[])];
+ const editorIds=[...new Set(selectedEditors.map(identity=>maps.emailToUser.get(String(identity).toLowerCase())).filter(Boolean))];
+ if(editorIds.length!==selectedEditors.length)throw new Error('มีสมาชิกที่ไม่สามารถระบุบัญชีได้ กรุณาโหลดรายชื่อสมาชิกใหม่');
+
  const row={
   project_id:project.supabaseId,
   title:task.title,
   description:task.desc||null,
   status:statusFor(task)==='doing'?'in_progress':statusFor(task),
-  priority:'medium',
+  progress:Math.max(0,Math.min(100,Number(task.progress)||0)),
   start_date:task.date||null,
   due_date:task.deadline||null,
-  assignee_id:assigneeIds[0]||null,
+  assignee_id:editorIds[0]||null,
   color:task.color||'#2878e5',
   reminder_days:taskReminderDays(task.reminder)
  };
+
  let taskId=task.supabaseId;
  const creatingTask=!taskId;
+
+ // Save the task first; editor permissions are updated in a separate RPC.
  if(taskId){
   const {data,error}=await taskspaceSupabase.from('tasks').update(row).eq('id',taskId).select('id').maybeSingle();
   if(error)throw error;
@@ -204,31 +196,12 @@ async function persistTaskToSupabase(task,project,identityMaps){
   taskId=data.id;
   task.supabaseId=taskId;
  }
- const rolesByUser=new Map();
- const addRole=(userId,role)=>{
-  if(!rolesByUser.has(userId))rolesByUser.set(userId,new Set());
-  rolesByUser.get(userId).add(role);
- };
- managerIds.forEach(id=>addRole(id,'manager'));
- assigneeIds.forEach(id=>addRole(id,'assignee'));
 
  try{
-  const progressRows=Object.entries(task.progressByUser||{}).map(([email,value])=>{
-   const userId=emailToUser.get(String(email).toLowerCase());
-   if(!userId||!rolesByUser.has(userId))return null;
-   return {task_id:taskId,user_id:userId,progress:Math.max(0,Math.min(100,Number(value)||0)),updated_at:new Date().toISOString()};
-  }).filter(Boolean);
-  const writes=[
-   taskspaceSupabase.rpc('replace_task_participants_v2',{
-    _task_id:taskId,
-    _manager_ids:managerIds,
-    _assignee_ids:assigneeIds,
-    _worker_ids:workerIds
-   }).then(({error})=>{if(error)throw error;})
-  ];
-  if(progressRows.length)writes.push(Promise.all(progressRows.map(row=>taskspaceSupabase.rpc('taskspace_set_task_progress',{_task_id:row.task_id,_user_id:row.user_id,_progress:row.progress}))).then(results=>{const failed=results.find(result=>result.error);if(failed)throw failed.error;}));
-  await Promise.all(writes);
+  const {error}=await taskspaceSupabase.rpc('replace_task_editors',{_task_id:taskId,_editor_ids:editorIds});
+  if(error)throw error;
  }catch(error){
+  // Roll back a new task if its editor list could not be saved.
   if(creatingTask){
    await taskspaceSupabase.from('tasks').update({deleted_at:new Date().toISOString()}).eq('id',taskId);
    task.supabaseId=null;
@@ -243,6 +216,7 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
  const projectIds=activeProjects.map(project=>project.supabaseId);
  if(!projectIds.length)return;
  const maps=await getTaskIdentityMaps(projectIds);
+
  if(uploadLocal){
   const pending=tasks.filter(task=>!task.deletedAt&&!task.supabaseId&&activeProjects.some(project=>Number(project.id)===Number(task.projectId))&&canEditTask(task));
   for(const task of pending){
@@ -250,112 +224,89 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
    await persistTaskToSupabase(task,project,maps);
   }
  }
+
  const {data:remoteTasks,error:taskError}=await taskspaceSupabase.from('tasks')
-  .select('id,project_id,title,description,status,start_date,due_date,assignee_id,created_by,color,reminder_days,updated_at')
+  .select('id,project_id,title,description,status,progress,start_date,due_date,assignee_id,created_by,color,reminder_days,updated_at')
   .in('project_id',projectIds).is('deleted_at',null).order('created_at');
  if(taskError)throw taskError;
+
  const taskIds=(remoteTasks||[]).map(task=>task.id);
  let participantRows=[];
  if(taskIds.length){
   const {data,error}=await taskspaceSupabase.from('task_participants')
-   .select('task_id,user_id,roles,progress,progress_updated_at').in('task_id',taskIds);
+   .select('task_id,user_id,can_edit').in('task_id',taskIds);
   if(error)throw error;
   participantRows=data||[];
  }
- const participantsByTask=new Map(),progressByTask=new Map(),progressUserIdsByTask=new Map();
+
+ const editorsByTask=new Map();
  participantRows.forEach(row=>{
-  if(!participantsByTask.has(row.task_id))participantsByTask.set(row.task_id,[]);
-  participantsByTask.get(row.task_id).push(row);
-  // Keep progress visible even if a legacy participant row has no matching project_members email.
+  if(!row.can_edit)return;
+  if(!editorsByTask.has(row.task_id))editorsByTask.set(row.task_id,[]);
   const identity=maps.userToEmail.get(row.user_id)||('user:'+row.user_id);
-  if(!progressByTask.has(row.task_id))progressByTask.set(row.task_id,{});
-  if(!progressUserIdsByTask.has(row.task_id))progressUserIdsByTask.set(row.task_id,{});
-  progressByTask.get(row.task_id)[identity]=Number(row.progress||0);
-  progressUserIdsByTask.get(row.task_id)[identity]=row.user_id;
+  editorsByTask.get(row.task_id).push(identity);
  });
+
  const activeRemoteIds=new Set(taskIds);
  for(const row of remoteTasks||[]){
   const project=activeProjects.find(item=>item.supabaseId===row.project_id);
   if(!project)continue;
-  const rows=participantsByTask.get(row.id)||[];
-  const assignees=[],workers=[],taskManagers=[];
-  rows.forEach(participant=>{
-   const identity=maps.userToEmail.get(participant.user_id)||('user:'+participant.user_id);
-   if((participant.roles||[]).includes('manager'))taskManagers.push(identity);
-   if((participant.roles||[]).includes('assignee'))assignees.push(identity);
-   if((participant.roles||[]).includes('worker'))workers.push(identity);
-  });
-  if(!taskManagers.length){const creatorEmail=maps.userToEmail.get(row.created_by)||('user:'+row.created_by);if(row.created_by)taskManagers.push(creatorEmail);}
-  const taskManager=taskManagers[0]||'';
-  const legacyAssigneeEmail=maps.userToEmail.get(row.assignee_id)|| (row.assignee_id?('user:'+row.assignee_id):'');
-  if(legacyAssigneeEmail&&!assignees.includes(legacyAssigneeEmail))assignees.push(legacyAssigneeEmail);
-  const progress=progressByTask.get(row.id)||{};
-  const progressUserIds=progressUserIdsByTask.get(row.id)||{};
+  const editors=editorsByTask.get(row.id)||[];
+  const creatorIdentity=maps.userToEmail.get(row.created_by)||'';
   const local=tasks.find(task=>task.supabaseId===row.id);
+
   const mapped={
    id:local?.id??(Date.now()+Math.floor(Math.random()*1000000)),
-   supabaseId:row.id,
-   projectId:project.id,
-   title:row.title,
-   desc:row.description||'',
+   supabaseId:row.id,projectId:project.id,title:row.title,desc:row.description||'',
    date:row.start_date||row.due_date||todayISO(),
    deadline:row.due_date||row.start_date||todayISO(),
-   taskManager,
-   taskManagers,
-   assignees,
-   workers,
+   taskManager:creatorIdentity,taskManagers:creatorIdentity?[creatorIdentity]:[],
+   assignees:editors,workers:[],editors,
    reminder:row.reminder_days==null?'none':String(row.reminder_days),
-   color:row.color||'#2878e5',
-   status:row.status||'todo',
-   progress:assignees.length===1?Number(progress[assignees[0]]||0):(assignees.length===0&&taskManagers.length===1?Number(progress[taskManagers[0]]||0):0),
-   progressByUser:progress,
-   progressUserIds
+   color:row.color||'#2878e5',status:row.status||'todo',
+   progress:Math.max(0,Math.min(100,Number(row.progress)||0))
   };
   if(local)Object.assign(local,mapped);
   else tasks.push(mapped);
  }
+
+ // Keep unsynced local tasks; remove only server-linked tasks deleted remotely.
  tasks=tasks.filter(task=>{
   const project=activeProjects.find(item=>Number(item.id)===Number(task.projectId));
-  if(!project||!task.supabaseId)return true;
-  return activeRemoteIds.has(task.supabaseId);
+  return !project||!task.supabaseId||activeRemoteIds.has(task.supabaseId);
  });
  save();
 }
 async function updateOwnTaskProgress(task,value){
  if(!task||!canUpdateProgress(task))throw new Error('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');
- const previous={...(task.progressByUser||{})};
- task.progressByUser??={};
- const ownIdentity=[...(task.assignees||[]),...(task.taskManagers||[])].find(identity=>taskIdentityMatchesCurrentUser(task,identity))||currentEmail();
-  const people=isTaskManager(task)?(task.assignees?.length?task.assignees:[ownIdentity]):[ownIdentity];
- people.forEach(email=>{task.progressByUser[email]=value;});
+ const nextProgress=Number(value);
+ if(!Number.isInteger(nextProgress)||nextProgress<0||nextProgress>100)throw new Error('ความคืบหน้าต้องเป็นจำนวนเต็มตั้งแต่ 0 ถึง 100');
+
+ const previousProgress=Number(task.progress)||0;
+ task.progress=nextProgress;
  task.status=statusFor(task);
  save();
+
  try{
   if(task.supabaseId){
-   const project=projects.find(p=>Number(p.id)===Number(task.projectId));
-   const maps=await getTaskIdentityMaps(project?.supabaseId?[project.supabaseId]:[]);
-   const rows=people.map(email=>({
-    task_id:task.supabaseId,
-    user_id:task.progressUserIds?.[email]||maps.emailToUser.get(String(email).toLowerCase())||(String(email).toLowerCase()===currentEmail()?authUser.id:null),
-    progress:value
-   }));
-   if(rows.some(row=>!row.user_id))throw new Error('ไม่พบรหัสสมาชิกบางคนในงาน กรุณาให้ผู้ดูแลซิงก์รายชื่อสมาชิกโปรเจกต์ก่อน');
-   for(const row of rows){
-    const {error}=await taskspaceSupabase.rpc('taskspace_set_task_progress',{_task_id:row.task_id,_user_id:row.user_id,_progress:row.progress});
-    if(error)throw error;
-   }
-   // Read the server state back so the UI never treats an optimistic value as saved.
-   const {data:confirmed,error:readError}=await taskspaceSupabase.from('task_participants').select('user_id,progress').eq('task_id',task.supabaseId).in('user_id',rows.map(row=>row.user_id));
+   const {error}=await taskspaceSupabase.rpc('taskspace_set_task_progress',{_task_id:task.supabaseId,_progress:nextProgress});
+   if(error)throw error;
+
+   // Read the canonical task value back before confirming the update.
+   const {data,error:readError}=await taskspaceSupabase.from('tasks')
+    .select('progress,status').eq('id',task.supabaseId).maybeSingle();
    if(readError)throw readError;
-   const confirmedById=new Map((confirmed||[]).map(row=>[row.user_id,Number(row.progress||0)]));
-   if(rows.some(row=>confirmedById.get(row.user_id)!==value))throw new Error('เซิร์ฟเวอร์ยังยืนยันการบันทึกความคืบหน้าไม่ครบ กรุณาลองอีกครั้ง');
-   await syncTasksWithSupabase({uploadLocal:false});
+   if(!data||Number(data.progress)!==nextProgress)throw new Error('เซิร์ฟเวอร์ยังยืนยันความคืบหน้าไม่สำเร็จ');
+   task.progress=Number(data.progress);
+   task.status=data.status||statusFor(task);
   }
  }catch(error){
-  task.progressByUser=previous;
-  task.status=statusFor(task);save();
+  task.progress=previousProgress;
+  task.status=statusFor(task);
+  save();
   throw error;
  }
+ save();
 }
 let taskRealtimeChannel=null,taskRealtimeTimer=null,taskRealtimeBusy=false,taskRealtimeQueued=false,taskSyncFallback=null;
 function startTaskRealtime(){
@@ -398,12 +349,12 @@ async function persistProjectToSupabase(project,{syncFavorite=true}={}){
    if(error)throw error;
   }
  }else{
-  const workspaceId=await getPersonalWorkspaceId();
+
   const {data,error}=await taskspaceSupabase.rpc('create_project',{
    _name:project.name,
    _description:project.desc||null,
    _due_date:project.deadline||null,
-   _workspace_id:workspaceId
+
   });
   if(error)throw error;
   const projectId=typeof data==='string'?data:data?.id;
@@ -441,13 +392,13 @@ async function syncProjectsWithSupabase(){
  // Personal Workspace once, then create independent projects concurrently.
  const pending=projects.filter(p=>!p.deletedAt&&!p.supabaseId&&!p.localSeed);
  if(pending.length){
-  const workspaceId=await getPersonalWorkspaceId();
+
   await Promise.all(pending.map(async project=>{
    const {data,error}=await taskspaceSupabase.rpc('create_project',{
     _name:project.name,
     _description:project.desc||null,
     _due_date:project.deadline||null,
-    _workspace_id:workspaceId
+
    });
    if(error)throw error;
    const projectId=typeof data==='string'?data:data?.id;
@@ -503,19 +454,31 @@ function ensureOwner(id){
  }
 }
 function isProjectManager(id){const project=projects.find(p=>Number(p.id)===Number(id));return Boolean(project&&authUser?.id&&String(project.createdBy||'')===String(authUser.id))||projectMembersFor(id).some(m=>String(m.email||'').toLowerCase()===currentEmail()&&['owner','admin'].includes(m.role));}
-function taskIdentityMatchesCurrentUser(t,identity){return Boolean(identity&&(String(identity).toLowerCase()===currentEmail()||t?.progressUserIds?.[identity]===authUser?.id));}
-function isTaskManager(t){const managers=Array.isArray(t?.taskManagers)&&t.taskManagers.length?t.taskManagers:[t?.taskManager||''];return isProjectManager(t.projectId)||managers.some(identity=>taskIdentityMatchesCurrentUser(t,identity));}
+// Editors may edit their assigned task; project owners/admins retain project-wide access.
+function taskIdentityMatchesCurrentUser(t,identity){
+ return Boolean(identity&&(String(identity).toLowerCase()===currentEmail()||String(identity)==='user:'+String(authUser?.id||'')));
+}
+function isTaskManager(t){
+ return isProjectManager(t?.projectId);
+}
 function canSeeTask(t){
  // Task visibility is project-scoped, not assignee-scoped. The remote task query is already protected by Supabase RLS.
  return Boolean(t&&projects.some(project=>Number(project.id)===Number(t.projectId)&&!project.deletedAt));
 }
-function canEditTask(t){return isTaskManager(t);}
-function canUpdateProgress(t){return Boolean(t&&(isTaskManager(t)||(t.assignees||[]).some(identity=>taskIdentityMatchesCurrentUser(t,identity))));}
-function canSubmitTask(t){if(!t||!canUpdateProgress(t)||statusFor(t)==='done')return false;const people=t.assignees?.length?t.assignees:[currentEmail()];return people.some(email=>Number(t.progressByUser?.[email]??0)<100);}
-function progressOf(t,email=currentEmail()){return Number(t.progressByUser?.[email]??t.progress??0);}
-function taskProgressPeople(t){const assignees=t?.assignees||[];return assignees.length?assignees:(t?.taskManagers||[]);}
-function overallProgress(t){const people=taskProgressPeople(t);if(!people.length)return Number(t.progress||0);return Math.round(people.reduce((n,e)=>n+Number(t.progressByUser?.[e]??0),0)/people.length);}
-function statusFor(t){return overallProgress(t)>=100?'done':overallProgress(t)>0?'doing':'todo';}
+function canEditTask(t){
+ if(!t)return false;
+ if(isProjectManager(t.projectId))return true;
+ return (t.editors||t.assignees||[]).some(identity=>taskIdentityMatchesCurrentUser(t,identity));
+}
+function canUpdateProgress(t){return canEditTask(t);}
+function canSubmitTask(t){return Boolean(t&&canUpdateProgress(t)&&Number(t.progress||0)<100);}
+function progressOf(t){return Math.max(0,Math.min(100,Number(t?.progress)||0));}
+function taskProgressPeople(t){return t?.editors||t?.assignees||[];}
+function overallProgress(t){return progressOf(t);}
+function statusFor(t){
+ const progress=overallProgress(t);
+ return progress>=100?'done':progress>0?'doing':'todo';
+}
 function notify(title,body,taskId){notifications.unshift({id:Date.now()+Math.random(),title,body,taskId,userEmail:currentEmail(),createdAt:new Date().toISOString(),read:false});save();showBrowserNotification(title,body);}
 function mapRemoteNotification(row){return {id:row.id,title:row.title,body:row.body,taskId:row.task_id,eventKey:row.event_key,userEmail:currentEmail(),createdAt:row.created_at,read:!!row.read_at,remote:true};}
 function isNotificationDismissed(item){return dismissedNotificationIds.includes(String(item.id));}
@@ -641,9 +604,24 @@ function renderHome(){
 }
 function progressBar(p){return `<div class="progress-track"><i style="width:${Math.max(0,Math.min(100,p))}%"></i></div>`;}
 function projectDashboard(projectTasks){
- const visible=projectTasks.filter(canSeeTask),done=visible.filter(t=>statusFor(t)==='done').length,pct=visible.length?Math.round(visible.reduce((s,t)=>s+overallProgress(t),0)/visible.length):0;
- const byPerson={};visible.forEach(t=>taskProgressPeople(t).forEach(email=>{byPerson[email]??={sum:0,count:0};byPerson[email].sum+=Number(t.progressByUser?.[email]??0);byPerson[email].count++;}));
- return `<section class="dashboard-panel"><div class="dashboard-heading"><div><div class="eyebrow">ภาพรวมโปรเจกต์</div><h2>ภาพรวมความคืบหน้า</h2></div><div class="dashboard-total"><strong>${pct}%</strong><small>ความคืบหน้าเฉลี่ย</small></div></div>${progressBar(pct)}<div class="dashboard-stats"><div><b>${visible.length}</b><small>งานทั้งหมด</small></div><div><b>${done}</b><small>เสร็จแล้ว</small></div><div><b>${visible.length-done}</b><small>กำลังทำ/รอทำ</small></div></div><div class="people-progress"><h3>ความคืบหน้าตามผู้รับผิดชอบ</h3>${Object.entries(byPerson).map(([email,v])=>{const p=projectMembersFor(Number(new URLSearchParams(location.search).get('id'))).find(m=>m.email.toLowerCase()===email);const n=Math.round(v.sum/v.count);const label=p?.name||(email.startsWith('user:')?'สมาชิก '+email.slice(-6):email);return `<div class="person-progress"><div><span>${esc(label)}</span><b>${n}%</b></div>${progressBar(n)}</div>`;}).join('')||'<small>ยังไม่มีผู้รับผิดชอบ</small>'}</div></section>`;
+ const visible=projectTasks.filter(canSeeTask);
+ const done=visible.filter(task=>statusFor(task)==='done').length;
+ const percent=visible.length?Math.round(visible.reduce((sum,task)=>sum+overallProgress(task),0)/visible.length):0;
+
+ return `
+  <section class="dashboard-panel">
+   <div class="dashboard-heading">
+    <div><div class="eyebrow">ภาพรวมโปรเจกต์</div><h2>ภาพรวมความคืบหน้า</h2></div>
+    <div class="dashboard-total"><strong>${percent}%</strong><small>ความคืบหน้าเฉลี่ย</small></div>
+   </div>
+   ${progressBar(percent)}
+   <div class="dashboard-stats">
+    <div><b>${visible.length}</b><small>งานทั้งหมด</small></div>
+    <div><b>${done}</b><small>เสร็จแล้ว</small></div>
+    <div><b>${visible.length-done}</b><small>กำลังทำ/รอทำ</small></div>
+   </div>
+  </section>
+ `;
 }
 function renderProject(){
  const routeParams=new URLSearchParams(location.search);
@@ -940,7 +918,7 @@ function showDayTasks(date){
   if(isEditing){
    Object.assign(editingTask,data);
   }else{
-   tasks.push({id:Date.now(),...data,status:'todo',progress:0,progressByUser:Object.fromEntries(assignees.map(assignee=>[assignee,0]))});
+   tasks.push({id:Date.now(),...data,status:'todo',progress:0});
   }
   const savedTask=editingTask||tasks[tasks.length-1];
   const nextPreferences={
@@ -995,30 +973,57 @@ function showDayTasks(date){
  const taskParams=new URLSearchParams(location.search),urlTask=taskParams.get('task');if(urlTask){taskParams.delete('task');const cleanQuery=taskParams.toString();history.replaceState({},'',location.pathname+(cleanQuery?'?'+cleanQuery:'')+location.hash);const t=projectTasks.find(x=>String(x.id)===urlTask);if(t)openEdit(t);}
  if(requestedReminder&&requestedReminder.project_id===project.supabaseId){const cleanUrl=new URL(location.href);cleanUrl.searchParams.delete('reminder');history.replaceState({},'',cleanUrl.pathname+cleanUrl.search+cleanUrl.hash);const reminderDateKey=localCalendarDateKey(requestedReminder.remind_at);const parts=reminderDateKey.split('-').map(Number);viewDate=new Date(parts[0],parts[1]-1,1);selectedDay=reminderDateKey;calendarSelectedDate=reminderDateKey;showDayTasks(reminderDateKey);}
 }
-function taskDetailCard(t){
- const pct=overallProgress(t),people=taskProgressPeople(t),prefs=myTaskPrefs(t);
- return `<article class="task-detail-card"><div class="task-detail-top"><span class="task-color" style="background:${esc(taskColor(t))}"></span><div class="task-detail-title"><b>${esc(t.title)}</b><small>${esc(formatDate(t.date))} – ${esc(formatDate(t.deadline))} · ${people.length} ผู้รับผิดชอบ</small></div><span class="task-percent">${pct}%</span></div><div class="task-progress-row">${progressBar(pct)}${canSubmitTask(t)?'<button class="btn small primary" data-submit-task="'+t.id+'">ส่งงาน</button>':''}</div><div class="task-people">${people.map(e=>`<span>${esc(projectMembers.find(m=>m.email.toLowerCase()===e.toLowerCase())?.name||e)}: ${Number(t.progressByUser?.[e]??0)}%</span>`).join('')}</div><div class="task-detail-actions">${canUpdateProgress(t)?'<button class="text-button" data-progress-task="'+t.id+'">อัปเดตความคืบหน้า</button>':''}${canSeeTask(t)?'<button class="text-button" data-open-edit="'+t.id+'">แก้ไข</button>':''}</div></article>`;
+function taskDetailCard(task){
+ const percent=overallProgress(task);
+ const editors=taskProgressPeople(task);
+
+ return `
+  <article class="task-detail-card">
+   <div class="task-detail-top">
+    <span class="task-color" style="background:${esc(taskColor(task))}"></span>
+    <div class="task-detail-title">
+     <b>${esc(task.title)}</b>
+     <small>${esc(formatDate(task.date))} – ${esc(formatDate(task.deadline))} · ${editors.length} ผู้รับผิดชอบ</small>
+    </div>
+    <span class="task-percent">${percent}%</span>
+   </div>
+   <div class="task-progress-row">
+    ${progressBar(percent)}
+    ${canSubmitTask(task)?'<button class="btn small primary" data-submit-task="'+task.id+'">ส่งงาน</button>':''}
+   </div>
+   <div class="task-people">
+    ${editors.map(identity=>{
+     const member=projectMembers.find(item=>
+      String(item.email||'').toLowerCase()===String(identity).toLowerCase()||
+      String(item.supabaseUserId||item.id||'')===String(identity).replace(/^user:/,'')
+     );
+     return '<span>'+esc(member?.name||identity)+'</span>';
+    }).join('')}
+   </div>
+   <div class="task-detail-actions">
+    ${canUpdateProgress(task)?'<button class="text-button" data-progress-task="'+task.id+'">อัปเดตความคืบหน้า</button>':''}
+    ${canEditTask(task)?'<button class="text-button" data-open-edit="'+task.id+'">แก้ไข</button>':''}
+   </div>
+  </article>
+ `;
 }
-async function submitTask(t){
- if(!t)return;
- if(!canSubmitTask(t)){showNotice(statusFor(t)==='done'||progressOf(t)>=100?'งานนี้ถูกส่งเรียบร้อยแล้ว':'คุณไม่มีสิทธิ์ส่งงานนี้');return;}
- const previous=JSON.parse(JSON.stringify(t.progressByUser||{}));
- t.progressByUser??={};
- (t.assignees||[currentEmail()]).forEach(email=>{if(email.toLowerCase()===currentEmail()||isTaskManager(t))t.progressByUser[email]=100;});
- t.status=statusFor(t);
+async function submitTask(task){
+ if(!task)return;
+ if(!canSubmitTask(task)){
+  showNotice(statusFor(task)==='done'?'งานนี้ถูกส่งเรียบร้อยแล้ว':'คุณไม่มีสิทธิ์ส่งงานนี้');
+  return;
+ }
  try{
-  if(t.supabaseId){
-   const maps=await getTaskIdentityMaps([projects.find(p=>Number(p.id)===Number(t.projectId))?.supabaseId].filter(Boolean));
-   const rows=Object.entries(t.progressByUser).filter(([email])=>isTaskManager(t)||email.toLowerCase()===currentEmail()).map(([email,value])=>{
-    const userId=maps.emailToUser.get(email.toLowerCase());
-    return userId?{task_id:t.supabaseId,user_id:userId,progress:Math.max(0,Math.min(100,Number(value)||0)),updated_at:new Date().toISOString()}:null;
-   }).filter(Boolean);
-   if(rows.length){const results=await Promise.all(rows.map(row=>taskspaceSupabase.rpc('taskspace_set_task_progress',{_task_id:row.task_id,_user_id:row.user_id,_progress:row.progress})));const failed=results.find(result=>result.error);if(failed)throw failed.error;}
-  }
- }catch(error){t.progressByUser=previous;t.status=statusFor(t);save();showNotice('ส่งงานไม่สำเร็จ: '+error.message);return;}
- save();notify('ส่งงานแล้ว',`ส่งงาน "${t.title}" เรียบร้อย`,t.id);
- if(document.body.dataset.page==='project')renderProject();else renderHome();
- $('#submitMessage').textContent='ส่งงาน "'+t.title+'" เรียบร้อยแล้ว';showModalStep('submitModal');
+  await updateOwnTaskProgress(task,100);
+ }catch(error){
+  showNotice('ส่งงานไม่สำเร็จ: '+error.message);
+  return;
+ }
+ notify('ส่งงานแล้ว',`ส่งงาน "${task.title}" เรียบร้อย`,task.id);
+ if(document.body.dataset.page==='project')renderProject();
+ else renderHome();
+ $('#submitMessage').textContent='ส่งงาน "'+task.title+'" เรียบร้อยแล้ว';
+ showModalStep('submitModal');
 }
 function localCalendarDateKey(value){
  const date=value instanceof Date?value:new Date(value);
