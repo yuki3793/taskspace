@@ -652,3 +652,41 @@ button.mini-icon.danger-text{width:32px;height:32px;min-height:32px;padding:0;di
 .picker-trigger svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
 .native-picker-input{position:absolute!important;right:42px;top:50%;width:1px!important;height:1px!important;min-height:1px!important;padding:0!important;margin:0!important;opacity:0;pointer-events:none;transform:translateY(-50%)}
 :root[data-theme="dark"] .picker-trigger{color:var(--muted)}
+
+
+/* Individual task progress, with one compact row per assigned editor. */
+.task-member-progress-list{
+  display:grid;
+  gap:10px;
+  margin:14px 0;
+  padding:12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--surface-soft,var(--surface));
+}
+.task-member-progress{
+  display:grid;
+  gap:5px;
+  min-width:0;
+}
+.task-member-progress-heading{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  font-size:12px;
+  line-height:1.4;
+}
+.task-member-progress-heading span{
+  min-width:0;
+  overflow-wrap:anywhere;
+  color:var(--text);
+}
+.task-member-progress-heading strong{
+  flex:none;
+  font-variant-numeric:tabular-nums;
+}
+.task-member-progress .progress-track{
+  height:5px;
+  margin:0;
+}
