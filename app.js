@@ -398,7 +398,8 @@ async function syncTasksWithSupabase({uploadLocal=true}={}){
 
   const mapped={
    id:local?.id??(Date.now()+Math.floor(Math.random()*1000000)),
-   supabaseId:row.id,projectId:project.id,title:row.title,desc:row.description||'',
+   supabaseId:row.id,createdBy:row.created_by,
+   projectId:project.id,title:row.title,desc:row.description||'',
    date:row.start_date||row.due_date||todayISO(),
    deadline:row.due_date||row.start_date||todayISO(),
    taskManager:creatorIdentity,taskManagers:creatorIdentity?[creatorIdentity]:[],
@@ -749,7 +750,13 @@ function isProjectManager(projectId) {
   if (isCreator) return true;
 
   return projectMembersFor(projectId).some(member => {
+    const memberUserId = String(
+      member.supabaseUserId ||
+      (/^[0-9a-f-]{36}$/i.test(String(member.id)) ? member.id : '')
+    );
+
     const isCurrentUser =
+      memberUserId === String(authUser?.id || '') ||
       String(member.email || '').toLowerCase() === currentEmail();
 
     return isCurrentUser && ['owner', 'admin'].includes(member.role);
@@ -794,6 +801,12 @@ function canSeeTask(task) {
 function canEditTask(task) {
   if (!task) return false;
   if (isProjectManager(task.projectId)) return true;
+
+  // The task creator is always an editor, including while older participant
+  // rows are being reconciled from the database.
+  if (String(task.createdBy || '') === String(authUser?.id || '')) {
+    return true;
+  }
 
   return (task.editors || task.assignees || [])
     .some(identity => taskIdentityMatchesCurrentUser(task, identity));
@@ -1488,9 +1501,20 @@ function showDayTasks(date){
  // Delegate calendar and create-task clicks from the stable app root.
  $('#app').onclick=event=>{
   const createButton=event.target.closest?.('#newTask');
-  if(createButton){event.preventDefault();refreshProjectActionContext();if(!isProjectManager(id)){showNotice('เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้นที่เพิ่ม To-do ได้');return;}openCreate();return;}
+  if(createButton){
+   event.preventDefault();
+   refreshProjectActionContext();
+   openCreate();
+   return;
+  }
+
   const addDayButton=event.target.closest?.('#addDayTask');
-  if(addDayButton){event.preventDefault();refreshProjectActionContext();if(!isProjectManager(id)){showNotice('เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้นที่เพิ่ม To-do ได้');return;}openCreate(selectedDay);return;}
+  if(addDayButton){
+   event.preventDefault();
+   refreshProjectActionContext();
+   openCreate(selectedDay);
+   return;
+  }
   const reminderChip=event.target.closest?.('[data-calendar-reminder-chip]');
   if(reminderChip){event.preventDefault();event.stopPropagation();const reminder=calendarReminders.find(item=>item.id===reminderChip.dataset.calendarReminderChip);if(reminder?.created_by===authUser?.id){openCalendarReminderEditor(reminder,id);}else if(reminder){showDayTasks(localCalendarDateKey(reminder.remind_at));}return;}
  };
