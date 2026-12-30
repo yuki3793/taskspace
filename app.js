@@ -847,11 +847,12 @@ function canUpdateProgress(task) {
 }
 
 function canSubmitTask(task) {
-  return Boolean(
-    task &&
-    canUpdateProgress(task) &&
-    Number(task.progress || 0) < 100
-  );
+ return Boolean(
+  task &&
+  canUpdateProgress(task) &&
+  String(task.date || '') <= todayISO() &&
+  Number(task.progress || 0) < 100
+ );
 }
 
 function progressOf(task) {
@@ -1833,6 +1834,10 @@ function taskDetailCard(task){
 }
 async function submitTask(task){
  if(!task)return;
+ if(String(task.date||'')>todayISO()){
+  showNotice('ยังส่งงานไม่ได้ งานนี้เริ่มได้ตั้งแต่วันที่ '+formatDate(task.date));
+  return;
+ }
  if(!canSubmitTask(task)){
   showNotice(statusFor(task)==='done'?'งานนี้ถูกส่งเรียบร้อยแล้ว':'คุณไม่มีสิทธิ์ส่งงานนี้');
   return;
