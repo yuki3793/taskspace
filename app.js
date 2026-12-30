@@ -77,7 +77,7 @@ async function enableBrowserNotifications(){
  }catch(error){
   console.error('Taskspace Push registration failed:',error);
   const name=String(error?.name||'');
-  const reason=name==='AbortError'?'เบราว์เซอร์เชื่อมต่อ Push Service ไม่สำเร็จ ตรวจสอบอินเทอร์เน็ตและอัปเดตเบราว์เซอร์':name==='NotAllowedError'?'เบราว์เซอร์หรือระบบปฏิบัติการปฏิเสธการแจ้งเตือน กรุณาอนุญาต Taskspace ในการตั้งค่าเว็บไซต์และระบบ':name==='NotSupportedError'?'เบราว์เซอร์หรือโปรไฟล์นี้ไม่รองรับ Push Subscription':String(error?.message||'ไม่ทราบสาเหตุ');
+  const reason=name==='AbortError'?'Push Service ของเบราว์เซอร์เชื่อมต่อไม่ได้ อาจเกิดจากเครือข่าย VPN/ไฟร์วอลล์ หรือ Chromium build ที่ไม่มีบริการ Push กรุณาลอง Chrome/Firefox รุ่นทางการและเครือข่ายอื่น':name==='NotAllowedError'?'เบราว์เซอร์หรือระบบปฏิบัติการปฏิเสธการแจ้งเตือน กรุณาอนุญาต Taskspace ในการตั้งค่าเว็บไซต์และระบบ':name==='NotSupportedError'?'เบราว์เซอร์หรือโปรไฟล์นี้ไม่รองรับ Push Subscription':String(error?.message||'ไม่ทราบสาเหตุ');
   showNotice('เปิด Push ไม่สำเร็จ: '+reason);return false;
  }
 }
@@ -1608,7 +1608,7 @@ function showDayTasks(date){
 
  const reminderSettings=readTaskReminderSettings(!isEditing||isManager);
  if(!validClock(reminderSettings.time)){
-  showNotice('กรุณากรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30 หรือ 18:45');
+  showNotice('กรุณากรอกเวลาให้ถูกต้อง เช่น 09:30 หรือ 18:45');
   return;
  }
 
@@ -1922,7 +1922,7 @@ function calendarReminderPanel(projectLocalId=null){
   const names=(item.recipients||[]).map(id=>projectMembers.find(m=>(m.supabaseUserId||m.id)===id)?.name).filter(Boolean);
   return '<article class="calendar-reminder-row"><div class="calendar-reminder-time">'+new Date(item.remind_at).toLocaleTimeString('th-TH',{hour:'2-digit',minute:'2-digit',hour12:false})+'</div><div class="calendar-reminder-copy"><b>'+esc(item.title)+'</b>'+(item.details?'<p>'+esc(item.details)+'</p>':'')+'<small>'+(project?'โปรเจกต์: '+esc(project.name):'ส่วนตัว')+' · '+(owner?'สร้างโดยคุณ':'ผู้สร้าง: '+esc(projectMembers.find(m=>(m.supabaseUserId||m.id)===item.created_by)?.name||'สมาชิก'))+(names.length?' · ผู้รับ: '+esc(names.join(', ')):'')+'</small></div>'+'<div class="calendar-reminder-actions">'+(owner?'<button type="button" class="text-button" data-edit-calendar-reminder="'+item.id+'">แก้ไข</button><button type="button" class="text-button delete-action" data-delete-calendar-reminder="'+item.id+'">ลบ</button>':'')+'</div></article>';
  }).join('');
- return '<section class="calendar-reminders-panel"><div class="calendar-reminders-heading"><div><div class="eyebrow">ปฏิทินแจ้งเตือน</div><h2>กำหนดการแจ้งเตือน'+(scopedProject?' · '+esc(scopedProject.name):'ส่วนตัว')+'</h2><p class="sub">แจ้งเตือนแยกจาก To-do และเลือกสมาชิกที่ต้องการให้เห็นได้</p></div><button type="button" class="btn primary" id="addCalendarReminder">＋ เพิ่มการแจ้งเตือน</button></div><div class="calendar-reminder-toolbar"><button type="button" class="btn" id="calendarReminderPrev">‹</button><strong>'+calendarViewDate.toLocaleDateString('th-TH',{month:'long',year:'numeric'})+'</strong><button type="button" class="btn" id="calendarReminderNext">›</button><button type="button" class="text-button" id="calendarReminderToday">วันนี้</button></div><div class="calendar-reminder-calendar"><div class="calendar-reminder-weekdays">'+labels.map(label=>'<span>'+label+'</span>').join('')+'</div><div class="calendar-reminder-days">'+cells+'</div></div><div class="calendar-reminder-day-heading"><h3>'+new Date(calendarSelectedDate+'T00:00:00').toLocaleDateString('th-TH',{weekday:'long',day:'numeric',month:'long',year:'numeric'})+'</h3><span>'+selected.length+' รายการ</span></div><div class="calendar-reminder-list">'+(rows||'<div class="empty">วันนี้ยังไม่มีการแจ้งเตือน</div>')+'</div></section>';
+ return '<section class="calendar-reminders-panel"><div class="calendar-reminders-heading"><div><div class="eyebrow">ปฏิทินแจ้งเตือน</div><h2>กำหนดการแจ้งเตือน'+(scopedProject?' · '+esc(scopedProject.name):'ส่วนตัว')+'</h2><p class="sub">แจ้งเตือนแยกจาก To-do และเลือกสมาชิกที่ต้องการให้เห็นได้</p></div><button type="button" class="btn primary" id="addCalendarReminder">＋ เพิ่มการแจ้งเตือน</button></div><div class="calendar-reminder-toolbar"><button type="button" class="btn" id="calendarReminderPrev">‹</button><strong>'+calendarViewDate.toLocaleDateString('th-TH',{month:'long',year:'numeric'})+'</strong><button type="button" class="btn" id="calendarReminderNext">›</button><button type="button" class="text-button" id="calendarReminderToday">วันนี้</button></div><div class="calendar-reminder-calendar"><div class="calendar-reminder-weekdays">'+labels.map(label=>'<span>'+label+'</span>').join('')+'</div><div class="calendar-reminder-days">'+cells+'</div></div><div class="calendar-reminder-day-heading"><h3>'+formatDate(calendarSelectedDate)+'</h3><span>'+selected.length+' รายการ</span></div><div class="calendar-reminder-list">'+(rows||'<div class="empty">วันนี้ยังไม่มีการแจ้งเตือน</div>')+'</div></section>';
 }
 function calendarRecipientMarkup(projectId,selectedIds=[]){
  if(!projectId)return '<p class="theme-help">การแจ้งเตือนส่วนตัวจะแสดงให้คุณเห็นเท่านั้น</p>';
