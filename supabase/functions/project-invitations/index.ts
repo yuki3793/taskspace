@@ -37,22 +37,14 @@ function isExistingUserError(error: { message?: string; code?: string }) {
 async function canManageProject(admin: ReturnType<typeof createClient>, projectId: string, userId: string) {
   const { data: project, error } = await admin
     .from("projects")
-    .select("id,created_by,workspace_id")
+    .select("id,created_by")
     .eq("id", projectId)
     .is("deleted_at", null)
     .maybeSingle();
+
   if (error) throw error;
   if (!project) return false;
   if (project.created_by === userId) return true;
-
-  const { data: workspaceRole, error: workspaceError } = await admin
-    .from("workspace_members")
-    .select("role")
-    .eq("workspace_id", project.workspace_id)
-    .eq("user_id", userId)
-    .maybeSingle();
-  if (workspaceError) throw workspaceError;
-  if (workspaceRole && ["owner", "admin"].includes(workspaceRole.role)) return true;
 
   const { data: projectRole, error: projectError } = await admin
     .from("project_members")
@@ -60,6 +52,7 @@ async function canManageProject(admin: ReturnType<typeof createClient>, projectI
     .eq("project_id", projectId)
     .eq("user_id", userId)
     .maybeSingle();
+
   if (projectError) throw projectError;
   return ["owner", "admin"].includes(projectRole?.role ?? "");
 }
@@ -67,23 +60,25 @@ async function canManageProject(admin: ReturnType<typeof createClient>, projectI
 async function canViewProject(admin: ReturnType<typeof createClient>, projectId: string, userId: string) {
   const { data: project, error } = await admin
     .from("projects")
-    .select("id,created_by,workspace_id")
+    .select("id,created_by")
     .eq("id", projectId)
     .is("deleted_at", null)
     .maybeSingle();
+
   if (error) throw error;
   if (!project) return false;
   if (project.created_by === userId) return true;
 
-  const [{ data: workspaceMember, error: workspaceError }, { data: projectMember, error: projectError }] = await Promise.all([
-    admin.from("workspace_members").select("user_id").eq("workspace_id", project.workspace_id).eq("user_id", userId).maybeSingle(),
-    admin.from("project_members").select("user_id").eq("project_id", projectId).eq("user_id", userId).maybeSingle(),
-  ]);
-  if (workspaceError) throw workspaceError;
-  if (projectError) throw projectError;
-  return Boolean(workspaceMember || projectMember);
-}
+  const { data: projectMember, error: memberError } = await admin
+    .from("project_members")
+    .select("user_id")
+    .eq("project_id", projectId)
+    .eq("user_id", userId)
+    .maybeSingle();
 
+  if (memberError) throw memberError;
+  return Boolean(projectMember);
+}
 async function queueProjectInvitationNotification(
   admin: ReturnType<typeof createClient>,
   recipientId: string,
@@ -534,15 +529,13 @@ Deno.serve(async (req: Request) => {
       }
 
       const { data: project, error: projectError } = await admin
-        .from("projects").select("created_by,workspace_id").eq("id", projectId).maybeSingle();
+        .from("projects").select("created_by").eq("id", projectId).maybeSingle();
       if (projectError) throw projectError;
       if (!project) return json({ error: "ไม่พบโปรเจกต์นี้" }, 404);
       const isPrimaryOwner = project.created_by === user.id;
-      const { data: workspaceRole, error: workspaceError } = await admin
-        .from("workspace_members").select("role").eq("workspace_id", project.workspace_id)
-        .eq("user_id", user.id).maybeSingle();
-      if (workspaceError) throw workspaceError;
-      const isWorkspaceManager = ["owner", "admin"].includes(workspaceRole?.role ?? "");
+      // Project-level roles are the only source of administrative access now.
+      const isWorkspaceManager = false;
+
 
       const { data: member, error: memberError } = await admin
         .from("project_members").select("role").eq("project_id", projectId).eq("user_id", memberId).maybeSingle();
@@ -557,7 +550,7 @@ Deno.serve(async (req: Request) => {
         return json({ error: "เฉพาะเจ้าของหลักเท่านั้นที่แต่งตั้งเจ้าของร่วมได้" }, 403);
       }
       if (role === "admin" && !isPrimaryOwner && !isWorkspaceManager) {
-        return json({ error: "เฉพาะเจ้าของหลักหรือผู้ดูแล Workspace เท่านั้นที่แต่งตั้งหัวหน้าคุมงานได้" }, 403);
+        return json({ error: "เฉพาะเจ้าของหลักเท่านั้นที่แต่งตั้งหัวหน้าคุมงานได้" }, 403);
       }
 
       const { error: updateError } = await admin.rpc("taskspace_update_project_member_role", {
