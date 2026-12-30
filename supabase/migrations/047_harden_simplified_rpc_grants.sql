@@ -1,27 +1,53 @@
 -- 047: Tighten execution grants for the simplified project/task RPC surface.
--- Trigger functions are not client APIs. Legacy RPCs remain available only to signed-in users.
+-- Trigger functions are internal entry points, not browser APIs.
 
 begin;
 
--- Auth triggers invoke this function internally; browser clients must not call it.
-revoke all on function public.handle_new_user() from public, anon, authenticated;
+-- The auth trigger calls the private handler directly.
+revoke all on function public.handle_new_user()
+  from public, anon, authenticated;
 
--- Legacy project helpers are not needed by signed-out clients.
-revoke execute on function public.is_project_member(uuid) from public, anon;
-revoke execute on function public.project_role(uuid) from public, anon;
+-- Older installations may expose these compatibility helpers in public.
+-- Guard the revokes so this migration works across schema histories.
+do $migration$
+begin
+  if to_regprocedure('public.is_project_member(uuid)') is not null then
+    execute 'revoke execute on function public.is_project_member(uuid) from public, anon';
+  end if;
 
--- Workspace provisioning is retained only for compatibility with already-open older clients.
-revoke execute on function public.ensure_personal_workspace() from public, anon;
+  if to_regprocedure('public.project_role(uuid)') is not null then
+    execute 'revoke execute on function public.project_role(uuid) from public, anon';
+  end if;
+end;
+$migration$;
 
--- Old participant RPCs remain available to signed-in clients during the compatibility window.
-revoke all on function public.replace_task_participants(uuid, uuid, uuid[], uuid[]) from public, anon;
-grant execute on function public.replace_task_participants(uuid, uuid, uuid[], uuid[]) to authenticated;
+-- Keep workspace provisioning callable only by authenticated legacy clients
+-- during the compatibility window.
+revoke execute on function public.ensure_personal_workspace()
+  from public, anon;
 
-revoke all on function public.replace_task_participants_v2(uuid, uuid[], uuid[], uuid[]) from public, anon;
-grant execute on function public.replace_task_participants_v2(uuid, uuid[], uuid[], uuid[]) to authenticated;
+-- Legacy RPCs remain available to signed-in clients during migration.
+revoke all on function public.replace_task_participants(
+  uuid, uuid, uuid[], uuid[]
+) from public, anon;
 
--- The scheduler/service worker may claim due notifications; browser users may not.
-revoke all on function public.claim_due_task_notifications() from public, anon, authenticated;
-grant execute on function public.claim_due_task_notifications() to service_role;
+grant execute on function public.replace_task_participants(
+  uuid, uuid, uuid[], uuid[]
+) to authenticated;
+
+revoke all on function public.replace_task_participants_v2(
+  uuid, uuid[], uuid[], uuid[]
+) from public, anon;
+
+grant execute on function public.replace_task_participants_v2(
+  uuid, uuid[], uuid[], uuid[]
+) to authenticated;
+
+-- Only the trusted scheduler may claim due notifications.
+revoke all on function public.claim_due_task_notifications()
+  from public, anon, authenticated;
+
+grant execute on function public.claim_due_task_notifications()
+  to service_role;
 
 commit;
