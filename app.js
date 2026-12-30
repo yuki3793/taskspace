@@ -1105,121 +1105,207 @@ function showDayTasks(date){
  },true);
  $$('[data-close-task]').forEach(b=>b.onclick=()=>closeModalStep('taskModal'));
  $('#taskForm').onsubmit=async event=>{
-  event.preventDefault();
-  if(taskFormSaving)return;
+ event.preventDefault();
 
-  const form=event.currentTarget;
-  const formData=new FormData(form);
-  const formElements=form.elements;
-  const isEditing=Boolean(editingTask);
-  const isManager=isEditing&&isTaskManager(editingTask);
-  const color=normalizeTaskColor(formElements.namedItem('color')?.value);
-  if(!color){showNotice('กรุณาเลือกสีงานที่ถูกต้อง');return;}
-  if(isEditing&&!canSeeTask(editingTask)){showNotice('คุณไม่มีสิทธิ์แก้ไขงานนี้');return;}
+ // Prevent duplicate submissions while the database request is in flight.
+ if(taskFormSaving)return;
 
-  const reminderSettings=readTaskReminderSettings(isManager);
-  if(!validClock(reminderSettings.time)){showNotice('กรุณากรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30 หรือ 18:45');return;}
+ const form=event.currentTarget;
+ const formData=new FormData(form);
+ const formElements=form.elements;
+ const isEditing=Boolean(editingTask);
+ const isManager=isEditing&&isTaskManager(editingTask);
+ const color=normalizeTaskColor(formElements.namedItem('color')?.value);
 
-  const setSaving=isSaving=>{
-   taskFormSaving=isSaving;
-   const button=$('#saveTaskBtn');
-   if(button)button.disabled=isSaving;
-   form.setAttribute('aria-busy',String(isSaving));
-  };
+ if(!color){
+  showNotice('กรุณาเลือกสีงานที่ถูกต้อง');
+  return;
+ }
 
-  // สมาชิกที่ไม่ใช่ผู้จัดการแก้ไขได้เฉพาะสีและการตั้งค่าส่วนตัว
-  if(isEditing&&!canEditTask(editingTask)){
-   const reminderChanged=!sameTaskReminderSettings(initialTaskReminderSettings,reminderSettings);
-   const nextPreferences={...myTaskPrefs(editingTask),color};
-   if(reminderChanged)Object.assign(nextPreferences,reminderSettings);
-   setSaving(true);
-   try{
-    // สีเป็นค่าของผู้ใช้ จึงไม่ควรต้องรอ API แจ้งเตือนเมื่อเปลี่ยนสีอย่างเดียว
-    if(reminderChanged)await persistTaskNotificationPreference(editingTask,nextPreferences);
-    commitTaskPreferences(editingTask.id,nextPreferences);
-    save();
-    const returnToDay=$('#taskModal').dataset.returnModal==='dayModal';
-    closeModalStep('taskModal',false);
-    renderProject();
-    if(returnToDay)document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();
-    showNotice('บันทึกสีและเวลาแจ้งเตือนส่วนตัวแล้ว');
-   }catch(error){
-    showNotice('บันทึกการตั้งค่าส่วนตัวไม่สำเร็จ: '+error.message);
-   }finally{
-    setSaving(false);
-   }
-   return;
+ if(isEditing&&!canSeeTask(editingTask)){
+  showNotice('คุณไม่มีสิทธิ์แก้ไขงานนี้');
+  return;
+ }
+
+ const reminderSettings=readTaskReminderSettings(isManager);
+ if(!validClock(reminderSettings.time)){
+  showNotice('กรุณากรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30 หรือ 18:45');
+  return;
+ }
+
+ const setSaving=isSaving=>{
+  taskFormSaving=isSaving;
+
+  const button=$('#saveTaskBtn');
+  if(button){
+   button.disabled=isSaving;
   }
 
-  const taskDate=parseDisplayDate(formData.get('date'));
-  const taskDeadline=parseDisplayDate(formData.get('deadline'));
-  if(!taskDate||!taskDeadline){showNotice('กรุณากรอกวันที่เป็น วว/ดด/ปป เช่น 27/12/26');return;}
-  if(taskDeadline<taskDate){showNotice('วันที่ต้องส่งไม่ควรก่อนวันที่เริ่ม');return;}
+  form.setAttribute('aria-busy',String(isSaving));
+ };
 
-  // Task editors can edit details, but only project managers can change editor access.
-  const assignees=isEditing&&!isProjectManager(id)
-   ?[...(editingTask.editors||editingTask.assignees||[])]
-   :$('input[name="assignees"]:checked',form).map(input=>input.value);
-  const data={
-   title:String(formData.get('title')||'').trim(),
-   desc:String(formData.get('desc')||''),
-   date:taskDate,
-   deadline:taskDeadline,
-   taskManager:'',
-   taskManagers:[],
-   assignees,
-   workers:assignees.slice(),
-   reminder:String(formData.get('reminder')||'none'),
-   color,
-   projectId:id
-  };
-  if(!data.title){showNotice('กรุณากรอกชื่องาน');return;}
-
-  const previousTask=isEditing?JSON.parse(JSON.stringify(editingTask)):null;
-  const previousPreferences=isEditing?{...myTaskPrefs(editingTask)}:{};
-  if(isEditing){
-   Object.assign(editingTask,data);
-  }else{
-   tasks.push({id:Date.now(),...data,status:'todo',progress:0});
-  }
-  const savedTask=editingTask||tasks[tasks.length-1];
+ // Members who cannot edit this task may still change personal preferences.
+ if(isEditing&&!canEditTask(editingTask)){
+  const reminderChanged=!sameTaskReminderSettings(
+   initialTaskReminderSettings,
+   reminderSettings
+  );
   const nextPreferences={
-   ...previousPreferences,
-   time:reminderSettings.time,
-   ...(isEditing?{days:reminderSettings.days,muted:reminderSettings.muted}:{muted:Boolean($('#taskCreateMuteNotifications')?.checked)})
+   ...myTaskPrefs(editingTask),
+   color
   };
-  const reminderChanged=!isEditing||!sameTaskReminderSettings(initialTaskReminderSettings,reminderSettings);
+
+  if(reminderChanged){
+   Object.assign(nextPreferences,reminderSettings);
+  }
 
   setSaving(true);
+
   try{
-   await persistTaskToSupabase(savedTask,project);
-  }catch(error){
-   if(previousTask)Object.assign(editingTask,previousTask);
-   else tasks=tasks.filter(task=>task!==savedTask);
+   // A color-only change should not depend on the notification API.
+   if(reminderChanged){
+    await persistTaskNotificationPreference(editingTask,nextPreferences);
+   }
+
+   commitTaskPreferences(editingTask.id,nextPreferences);
    save();
-   showNotice('บันทึกงานไม่สำเร็จ: '+error.message);
+
+   const returnToDay=$('#taskModal').dataset.returnModal==='dayModal';
+   closeModalStep('taskModal',false);
+   renderProject();
+
+   if(returnToDay){
+    document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();
+   }
+
+   showNotice('บันทึกสีและเวลาแจ้งเตือนส่วนตัวแล้ว');
+  }catch(error){
+   showNotice('บันทึกการตั้งค่าส่วนตัวไม่สำเร็จ: '+error.message);
+  }finally{
    setSaving(false);
-   return;
   }
 
-  // บันทึกข้อมูลการแจ้งเตือนแยกจากข้อมูลงาน เพื่อไม่ให้ API ส่วนนี้ขัดขวางการบันทึกสี/รายละเอียดงาน
-  commitTaskPreferences(savedTask.id,nextPreferences);
-  if(reminderChanged){
-   try{
-    await persistTaskNotificationPreference(savedTask,nextPreferences);
-   }catch(error){
-    showNotice('บันทึกงานแล้ว แต่ซิงก์การตั้งค่าแจ้งเตือนไม่สำเร็จ: '+error.message);
-   }
-  }
-  recentColors=[color,...recentColors.filter(item=>item!==color)].slice(0,4);
-  save();
-  const returnToDay=$('#taskModal').dataset.returnModal==='dayModal';
-  closeModalStep('taskModal',false);
-  renderProject();
-  if(returnToDay)document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();
-  setSaving(false);
+  return;
+ }
+
+ const taskDate=parseDisplayDate(formData.get('date'));
+ const taskDeadline=parseDisplayDate(formData.get('deadline'));
+
+ if(!taskDate||!taskDeadline){
+  showNotice('กรุณากรอกวันที่เป็น วว/ดด/ปป เช่น 27/12/26');
+  return;
+ }
+
+ if(taskDeadline<taskDate){
+  showNotice('วันที่ต้องส่งไม่ควรก่อนวันที่เริ่ม');
+  return;
+ }
+
+ // Only project managers can grant or revoke task-edit access.
+ const assignees=isEditing&&!isProjectManager(id)
+  ?[...(editingTask.editors||editingTask.assignees||[])]
+  :$('input[name="assignees"]:checked',form).map(input=>input.value);
+
+ const data={
+  title:String(formData.get('title')||'').trim(),
+  desc:String(formData.get('desc')||''),
+  date:taskDate,
+  deadline:taskDeadline,
+  taskManager:'',
+  taskManagers:[],
+  assignees,
+  workers:assignees.slice(),
+  reminder:String(formData.get('reminder')||'none'),
+  color,
+  projectId:id
  };
- $('#deleteTask').onclick=()=>{if(editingTask&&canEditTask(editingTask))askConfirm('ต้องการลบงานนี้ใช่ไหม?',async()=>{
+
+ if(!data.title){
+  showNotice('กรุณากรอกชื่องาน');
+  return;
+ }
+
+ const previousTask=isEditing
+  ?JSON.parse(JSON.stringify(editingTask))
+  :null;
+ const previousPreferences=isEditing
+  ?{...myTaskPrefs(editingTask)}
+  :{};
+
+ if(isEditing){
+  Object.assign(editingTask,data);
+ }else{
+  tasks.push({
+   id:Date.now(),
+   ...data,
+   status:'todo',
+   progress:0
+  });
+ }
+
+ const savedTask=editingTask||tasks[tasks.length-1];
+ const nextPreferences={
+  ...previousPreferences,
+  time:reminderSettings.time,
+  ...(isEditing
+   ?{
+     days:reminderSettings.days,
+     muted:reminderSettings.muted
+    }
+   :{
+     muted:Boolean($('#taskCreateMuteNotifications')?.checked)
+    })
+ };
+ const reminderChanged=!isEditing||
+  !sameTaskReminderSettings(initialTaskReminderSettings,reminderSettings);
+
+ setSaving(true);
+
+ try{
+  await persistTaskToSupabase(savedTask,project);
+ }catch(error){
+  // Restore the previous local task if the core task write fails.
+  if(previousTask){
+   Object.assign(editingTask,previousTask);
+  }else{
+   tasks=tasks.filter(task=>task!==savedTask);
+  }
+
+  save();
+  showNotice('บันทึกงานไม่สำเร็จ: '+error.message);
+  setSaving(false);
+  return;
+ }
+
+ // Notification preferences are isolated from the task write.
+ commitTaskPreferences(savedTask.id,nextPreferences);
+
+ if(reminderChanged){
+  try{
+   await persistTaskNotificationPreference(savedTask,nextPreferences);
+  }catch(error){
+   showNotice('บันทึกงานแล้ว แต่ซิงก์การตั้งค่าแจ้งเตือนไม่สำเร็จ: '+error.message);
+  }
+ }
+
+ recentColors=[
+  color,
+  ...recentColors.filter(item=>item!==color)
+ ].slice(0,4);
+
+ save();
+
+ const returnToDay=$('#taskModal').dataset.returnModal==='dayModal';
+ closeModalStep('taskModal',false);
+ renderProject();
+
+ if(returnToDay){
+  document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();
+ }
+
+ setSaving(false);
+};
+$('#deleteTask').onclick=()=>{if(editingTask&&canEditTask(editingTask))askConfirm('ต้องการลบงานนี้ใช่ไหม?',async()=>{
   try{if(editingTask.supabaseId){const {error}=await taskspaceSupabase.from('tasks').update({deleted_at:new Date().toISOString()}).eq('id',editingTask.supabaseId);if(error)throw error;}
    tasks=tasks.filter(task=>task.id!==editingTask.id);save();renderProject();
   }catch(error){showNotice('ลบงานไม่สำเร็จ: '+error.message);}
