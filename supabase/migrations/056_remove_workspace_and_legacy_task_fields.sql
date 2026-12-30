@@ -237,6 +237,12 @@ $function$;
 
 -- Project membership is already represented in project_members.
 -- Verified before migration: no workspace member is missing a project membership.
+-- Remove policies first because their expressions depend on workspace helpers.
+drop policy if exists workspaces_insert_creator on public.workspaces;
+drop policy if exists workspaces_select_members on public.workspaces;
+drop policy if exists workspaces_update_managers on public.workspaces;
+drop policy if exists workspace_members_select_members on public.workspace_members;
+
 drop trigger if exists workspaces_add_owner_membership on public.workspaces;
 drop trigger if exists set_workspaces_updated_at on public.workspaces;
 drop trigger if exists projects_assign_workspace on public.projects;
