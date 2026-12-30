@@ -16,6 +16,70 @@ const formatDateValue=value=>{
 };
 
 document.addEventListener('input',event=>{const input=event.target;if(input.matches('[data-date-entry]')){const d=input.value.replace(/\D/g,'').slice(0,6);input.value=d.length>4?d.slice(0,2)+'/'+d.slice(2,4)+'/'+d.slice(4):d.length>2?d.slice(0,2)+'/'+d.slice(2):d;if(input.closest('#taskForm'))updateTaskDateHint();}else if(input.matches('[data-clock-entry]')){const t=input.value.replace(/\D/g,'').slice(0,4);input.value=t.length>2?t.slice(0,2)+':'+t.slice(2):t;}});
+
+// Add native browser date/time popups while keeping the displayed input format.
+function attachNativePicker(input){
+ if(input.closest('.picker-control'))return;
+ const isDate=input.matches('[data-date-entry]');
+ const isTime=input.matches('[data-clock-entry]');
+ if(!isDate&&!isTime)return;
+
+ const wrapper=document.createElement('div');
+ wrapper.className='picker-control';
+ input.parentNode.insertBefore(wrapper,input);
+ wrapper.appendChild(input);
+
+ const native=document.createElement('input');
+ native.type=isDate?'date':'time';
+ native.className='native-picker-input';
+ native.tabIndex=-1;
+ native.setAttribute('aria-hidden','true');
+ native.setAttribute('aria-label',isDate?'เลือกวันที่':'เลือกเวลา');
+
+ const button=document.createElement('button');
+ button.type='button';
+ button.className='picker-trigger';
+ button.setAttribute('aria-label',isDate?'เปิดปฏิทิน':'เปิดตัวเลือกเวลา');
+ button.title=isDate?'เลือกวันที่':'เลือกเวลา';
+ button.innerHTML=isDate
+  ? '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M16 3v4M8 3v4M3 10h18"/></svg>'
+  : '<svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>';
+
+ const syncNativeValue=()=>{
+  native.value=isDate?(parseDisplayDate(input.value)||''):(validClock(input.value)?input.value:'');
+ };
+ button.addEventListener('click',()=>{
+  syncNativeValue();
+  try{
+   if(typeof native.showPicker==='function')native.showPicker();
+   else{native.focus();native.click();}
+  }catch(error){
+   native.focus();
+   native.click();
+  }
+ });
+ native.addEventListener('change',()=>{
+  if(!native.value)return;
+  input.value=isDate?formatDate(native.value):native.value;
+  input.dispatchEvent(new Event('input',{bubbles:true}));
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+ });
+ wrapper.append(native,button);
+}
+function scanForPickerInputs(root=document){
+ if(root.matches?.('[data-date-entry], [data-clock-entry]'))attachNativePicker(root);
+ root.querySelectorAll?.('[data-date-entry], [data-clock-entry]').forEach(attachNativePicker);
+}
+const pickerObserver=new MutationObserver(records=>{
+ for(const record of records){
+  record.addedNodes.forEach(node=>{
+   if(node.nodeType===1)scanForPickerInputs(node);
+  });
+ }
+});
+pickerObserver.observe(document.documentElement,{childList:true,subtree:true});
+scanForPickerInputs();
+
 const demoProjectDefinitions=[
  {name:'Website redesign',desc:'ออกแบบและพัฒนาเว็บไซต์จัดการงาน'},
  {name:'Database assignment',desc:'ออกแบบฐานข้อมูลและเขียน SQL'},
