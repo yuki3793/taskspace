@@ -303,8 +303,33 @@ begin
 end;
 $function$;
 
--- Project membership is already represented in project_members.
--- Verified before migration: no workspace member is missing a project membership.
+-- Workspace owners must retain their access after the workspace layer is removed.
+-- Copy each workspace owner's membership to every project in that workspace.
+-- Preserve existing project roles and fill missing email aliases from Auth.
+insert into public.project_members(project_id, user_id, role, email)
+select
+  p.id,
+  wm.user_id,
+  case wm.role
+    when 'owner' then 'owner'
+    when 'admin' then 'admin'
+    else 'member'
+  end,
+  u.email
+from public.projects p
+join public.workspace_members wm
+  on wm.workspace_id = p.workspace_id
+left join auth.users u
+  on u.id = wm.user_id
+on conflict (project_id, user_id) do update
+set role = case
+      when excluded.role = 'owner' then 'owner'
+      when excluded.role = 'admin'
+        and public.project_members.role = 'member' then 'admin'
+      else public.project_members.role
+    end,
+    email = coalesce(public.project_members.email, excluded.email);
+
 -- Remove policies first because their expressions depend on workspace helpers.
 drop policy if exists workspaces_insert_creator on public.workspaces;
 drop policy if exists workspaces_select_members on public.workspaces;
