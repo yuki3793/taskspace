@@ -689,6 +689,9 @@ begin
 end;
 $function$;
 
+revoke all on function public.save_calendar_reminder(uuid, uuid, text, text, timestamptz, uuid[]) from public, anon;
+grant execute on function public.save_calendar_reminder(uuid, uuid, text, text, timestamptz, uuid[]) to authenticated;
+
 create or replace function public.save_calendar_reminder_with_color(
   _reminder_id uuid,
   _project_id uuid,
@@ -790,6 +793,9 @@ begin
   return v_id;
 end;
 $function$;
+
+revoke all on function public.save_calendar_reminder_with_color(uuid, uuid, text, text, timestamptz, uuid[], text) from public, anon;
+grant execute on function public.save_calendar_reminder_with_color(uuid, uuid, text, text, timestamptz, uuid[], text) to authenticated;
 
 -- 9. Task due-date notifications and user-created calendar reminders remain separate streams.
 create or replace function public.claim_due_task_notifications()
