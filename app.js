@@ -869,7 +869,7 @@ function showDayTasks(date){
   };
 
   // สมาชิกที่ไม่ใช่ผู้จัดการแก้ไขได้เฉพาะสีและการตั้งค่าส่วนตัว
-  if(isEditing&&!isManager){
+  if(isEditing&&!canEditTask(editingTask)){
    const reminderChanged=!sameTaskReminderSettings(initialTaskReminderSettings,reminderSettings);
    const nextPreferences={...myTaskPrefs(editingTask),color};
    if(reminderChanged)Object.assign(nextPreferences,reminderSettings);
