@@ -955,31 +955,70 @@ function canEditTask(task) {
     .some(identity => taskIdentityMatchesCurrentUser(task, identity));
 }
 
+/**
+ * Resolve email aliases and UUID identities to one stable member key.
+ * This prevents the same person from appearing twice when identity mapping
+ * is temporarily incomplete during synchronization.
+ */
+function taskProgressIdentityKey(task, identity) {
+  const value = String(identity || '').trim().toLowerCase();
+  if (!value) return '';
+
+  const userId = value.startsWith('user:') ? value.slice(5) : value;
+  const members = projectMembers.filter(member =>
+    Number(member.projectId) === Number(task?.projectId)
+  );
+  const matchedMember = members.find(member => {
+    const memberId = String(member.supabaseUserId || member.id || '').toLowerCase();
+    const memberEmail = String(member.email || '').trim().toLowerCase();
+    return memberId === userId || memberEmail === value;
+  });
+
+  if (matchedMember) {
+    return String(matchedMember.supabaseUserId || matchedMember.id || '').toLowerCase();
+  }
+
+  if (value === currentEmail() && authUser?.id) {
+    return String(authUser.id).toLowerCase();
+  }
+
+  return userId;
+}
 function taskProgressPeople(task) {
   const editors = [...(task?.editors || task?.assignees || [])];
 
   // The task creator is guaranteed to be an editor by the database rule.
-  // During initial member sync, their participant row may not be in the
-  // client payload yet; keep the creator's own progress control available.
-  const isCurrentCreator =
-    task &&
-    String(task.createdBy || '') === String(authUser?.id || '');
-
-  if (isCurrentCreator) {
-    const creatorIdentity = `user:${authUser.id}`;
-    const alreadyIncluded = editors.some(identity =>
-      taskIdentityMatchesCurrentUser(task, identity)
-    );
-
-    if (!alreadyIncluded) {
-      editors.push(creatorIdentity);
-    }
+  // Keep the creator available while participant data is synchronizing.
+  if (task && String(task.createdBy || '') === String(authUser?.id || '')) {
+    editors.push(`user:${authUser.id}`);
   }
 
-  return editors;
+  const uniqueEditors = [];
+  const seen = new Set();
+
+  editors.forEach(identity => {
+    const key = taskProgressIdentityKey(task, identity);
+    if (!key || seen.has(key)) return;
+    seen.add(key);
+    uniqueEditors.push(identity);
+  });
+
+  return uniqueEditors;
 }
 function memberProgressOf(task, identity) {
-  return Math.max(0, Math.min(100, Number(task?.memberProgress?.[identity]) || 0));
+  const progress = task?.memberProgress || {};
+  const directValue = progress[identity];
+
+  if (directValue !== undefined) {
+    return Math.max(0, Math.min(100, Number(directValue) || 0));
+  }
+
+  const targetKey = taskProgressIdentityKey(task, identity);
+  const matchingEntry = Object.entries(progress).find(([key]) =>
+    taskProgressIdentityKey(task, key) === targetKey
+  );
+
+  return Math.max(0, Math.min(100, Number(matchingEntry?.[1]) || 0));
 }
 function currentTaskProgress(task) {
   const identity = taskProgressPeople(task).find(identity => taskIdentityMatchesCurrentUser(task, identity));
