@@ -897,7 +897,10 @@ function showDayTasks(date){
   if(!taskDate||!taskDeadline){showNotice('กรุณากรอกวันที่เป็น วว/ดด/ปป เช่น 27/12/26');return;}
   if(taskDeadline<taskDate){showNotice('วันที่ต้องส่งไม่ควรก่อนวันที่เริ่ม');return;}
 
-  const assignees=$$('input[name="assignees"]:checked',form).map(input=>input.value);
+  // Task editors can edit details, but only project managers can change editor access.
+  const assignees=isEditing&&!isProjectManager(id)
+   ?[...(editingTask.editors||editingTask.assignees||[])]
+   :$('input[name="assignees"]:checked',form).map(input=>input.value);
   const data={
    title:String(formData.get('title')||'').trim(),
    desc:String(formData.get('desc')||''),
