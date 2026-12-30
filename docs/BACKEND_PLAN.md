@@ -1,41 +1,45 @@
 # Taskspace Backend Plan
 
-## Decisions
-- Product: Personal + Team hybrid.
-- Workspace: combined container for personal and team work.
-- Project: belongs to exactly one Workspace.
-- Deletion: soft delete using `deleted_at`.
-- Stack: Supabase Auth, PostgreSQL, RLS, and Edge Functions for privileged workflows.
+## Current architecture
 
-## Applied database work
-1. Initial schema: profiles, projects, project_members, tasks, helper functions, triggers and RLS.
-2. Column-permission hardening: restricts sensitive field updates.
-3. Workspace architecture: adds workspaces/workspace_members, attaches projects to workspaces, creates a Personal Workspace on signup, and extends access helpers.
-4. Workspace column hardening: restricts project/workspace updates to allowed business fields.
-5. Task workflow schema: adds project due dates and per-user favorites; task start dates, color, reminder days and soft-delete timestamp; normalized task participants and per-user progress with RLS.
-6. Task manager policy hardening: lets task creators, project managers, and designated task managers maintain participant assignments; adds a supporting progress index.
-7. Project deadline permissions: allow authenticated project managers to insert/update `due_date`, with existing RLS policies unchanged.
-8. Project data layer: added local-first Supabase synchronization for projects, favorites, deadlines, and soft deletion. Local numeric IDs remain intact; Supabase UUIDs are stored separately.
+- Supabase Auth identifies users.
+- A project is the collaboration boundary. project_members is the source of project membership and project-level roles.
+- A project creator or project member with owner / admin role can manage the project.
+- task_participants stores task-level edit permission. A member with can_edit = true can edit that task only.
+- All project members can view project tasks.
+- A task has one shared progress value in tasks.progress; progress is not stored per person.
+- Task due-date notifications use task deadlines and personal task-notification preferences.
+- User-created calendar reminders use calendar_reminders and calendar_reminder_recipients.
 
-## Current implementation boundary
-- Supabase Auth is connected and the user has confirmed signup/email confirmation works.
-- Project workflow now syncs to Supabase on authenticated startup and on create/favorite/soft-delete actions. Existing browser records are retained as the local-first copy; sync errors leave local data intact.
-- Tasks, memberships, notifications and preferences still use localStorage. Task sync has not started.
-- Existing task UI uses email strings and numeric local IDs. The database uses UUIDs and authenticated user IDs. A deliberate mapping/data-access layer is required before switching reads/writes.
-- Task soft-delete column exists, but UI policy and data-layer behavior still need to be wired and verified.
-- Invitations are not yet a complete trusted workflow. Workspace/project membership changes must remain server-controlled.
+## Migration 046
 
-## Next implementation sequence
-1. Verify project sync in a real browser session and confirm create, favorite, deadline and soft-delete behavior against Supabase.
-2. Add conflict handling and recovery for projects edited concurrently on multiple devices.
-3. Build the task data-access layer and map local email identities to authenticated user UUIDs.
-4. Wire participants and per-user progress through the normalized tables.
-5. Implement task soft deletion and restore semantics consistently in RLS and UI.
-6. Add invitation/acceptance/revocation Edge Functions with server-side role checks and expiring, hashed tokens.
-7. Test Owner/Admin/Member/non-member access using multiple accounts; verify RLS, soft deletion and data recovery before production.
+1. Backfills previous workspace membership into project membership.
+2. Adds tasks.progress and migrates the previous participant progress values.
+3. Removes the unused tasks.priority field.
+4. Adds task_participants.can_edit and makes it the active task-edit permission.
+5. Adds project creation and task progress RPCs that do not require a workspace or user-specific progress.
+6. Updates RLS and reminder/invitation RPC logic to use project membership.
+7. Removes the unused calendar_reminder_dismissals table.
 
-## Security constraints
-- Never expose Supabase secret/service-role keys in browser code.
-- RLS is enabled for every new public table.
-- Assignment targets must be actual workspace/project users, not arbitrary email strings.
-- Do not call the system production-ready until multi-role RLS and end-to-end flows have been tested.
+## Compatibility period
+
+- projects.workspace_id and workspace tables remain temporarily so older deployed invitation clients do not fail during rollout. New project creation sets no workspace and new authorization does not use workspace membership.
+- task_participants.roles, task_participants.progress, and task_progress remain temporarily for already-open or cached older clients. New clients use tasks.progress and task_participants.can_edit.
+- Once the new invitation Edge Function and frontend are deployed and verified, remove the legacy workspace objects and participant-progress fields in a separate migration.
+
+## Reliability rules
+
+- Keep database writes in narrow RPCs with explicit validation.
+- Validate that task editors are members of the same project.
+- Do not let a task editor change the task editor list; only project managers can grant or revoke access.
+- Keep progress within 0–100 and verify the saved value from the server.
+- Roll back optimistic UI state when the server rejects a write.
+- Keep task notification preferences separate from task content writes.
+- Avoid broad data rewrites during normal page loads; fetch only active projects/tasks and related records.
+- Keep migrations additive during rollout. Destructive cleanup is a separate step after dependent clients and Edge Functions are updated.
+
+## Verification still required
+
+- Browser test with project owner, ordinary member, task editor, and non-editor accounts.
+- Confirm create/edit/delete task permissions, task progress persistence, realtime dashboard refresh, invitation acceptance, and both reminder streams.
+- Confirm deployed Edge Function version before dropping workspace tables.
