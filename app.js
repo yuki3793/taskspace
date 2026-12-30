@@ -15,7 +15,7 @@ const formatDateValue=value=>{
  return Number.isNaN(date.getTime())?'':String(date.getDate()).padStart(2,'0')+'/'+String(date.getMonth()+1).padStart(2,'0')+'/'+String(date.getFullYear()).slice(-2);
 };
 
-document.addEventListener('input',event=>{const input=event.target;if(input.matches('[data-date-entry]')){const d=input.value.replace(/\D/g,'').slice(0,6);input.value=d.length>4?d.slice(0,2)+'/'+d.slice(2,4)+'/'+d.slice(4):d.length>2?d.slice(0,2)+'/'+d.slice(2):d;}else if(input.matches('[data-clock-entry]')){const t=input.value.replace(/\D/g,'').slice(0,4);input.value=t.length>2?t.slice(0,2)+':'+t.slice(2):t;}});
+document.addEventListener('input',event=>{const input=event.target;if(input.matches('[data-date-entry]')){const d=input.value.replace(/\D/g,'').slice(0,6);input.value=d.length>4?d.slice(0,2)+'/'+d.slice(2,4)+'/'+d.slice(4):d.length>2?d.slice(0,2)+'/'+d.slice(2):d;if(input.closest('#taskForm'))updateTaskDateHint();}else if(input.matches('[data-clock-entry]')){const t=input.value.replace(/\D/g,'').slice(0,4);input.value=t.length>2?t.slice(0,2)+':'+t.slice(2):t;}});
 const demoProjectDefinitions=[
  {name:'Website redesign',desc:'ออกแบบและพัฒนาเว็บไซต์จัดการงาน'},
  {name:'Database assignment',desc:'ออกแบบฐานข้อมูลและเขียน SQL'},
