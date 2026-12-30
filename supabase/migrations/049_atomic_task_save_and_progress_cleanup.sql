@@ -141,9 +141,9 @@ begin
     end if;
   end loop;
 
-  select v_editor_id
+  select editor_id
   into v_assignee_id
-  from unnest(v_editor_ids) as v_editor_id
+  from unnest(v_editor_ids) as selected_editors(editor_id)
   limit 1;
 
   v_status := case
