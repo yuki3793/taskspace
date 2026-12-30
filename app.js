@@ -1055,14 +1055,98 @@ function renderProject(){
 }
 
 function bindDayTaskActions(){
- $$('[data-progress-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.progressTask);if(!t||!canUpdateProgress(t))return showNotice('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');askNumber('ใส่เปอร์เซ็นต์ความคืบหน้าของงาน',String(progressOf(t)),async value=>{const n=Number(value);if(!Number.isInteger(n)||n<0||n>100)return showNotice('กรุณาใส่ตัวเลขตั้งแต่ 0 ถึง 100');try{await updateOwnTaskProgress(t,n);showDayTasks(selectedDay);}catch(error){showNotice('บันทึกความคืบหน้าไม่สำเร็จ: '+error.message);}});});
- $$('[data-open-edit]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.openEdit);if(t)openEdit(t);});
+ $$('[data-progress-task]').forEach(button=>{
+  button.onclick=()=>{
+   const task=tasks.find(item=>String(item.id)===button.dataset.progressTask);
 
- $$('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(x=>String(x.id)===b.dataset.submitTask)));
- $$('[data-personal-color]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalColor),'color',el.value);showDayTasks(selectedDay);});
- $$('[data-personal-reminder]').forEach(el=>el.onchange=()=>{const id=Number(el.dataset.personalReminder);setMyTaskPref(id,'days',el.value);const task=tasks.find(item=>Number(item.id)===id);persistTaskNotificationPreference(task).catch(error=>showNotice('ซิงก์การตั้งค่าแจ้งเตือนไม่สำเร็จ: '+error.message));});
- $$('[data-personal-time]').forEach(el=>el.onchange=()=>{const id=Number(el.dataset.personalTime);setMyTaskPref(id,'time',el.value);const task=tasks.find(item=>Number(item.id)===id);persistTaskNotificationPreference(task).catch(error=>showNotice('ซิงก์เวลาแจ้งเตือนไม่สำเร็จ: '+error.message));});
- $$('[data-reset-personal-time]').forEach(el=>el.onclick=()=>{const prefs=taskPreferences[currentEmail()]?.[el.dataset.resetPersonalTime];if(prefs)delete prefs.time;save();showDayTasks(selectedDay);});
+   if(!task||!canUpdateProgress(task)){
+    showNotice('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');
+    return;
+   }
+
+   askNumber(
+    'ใส่เปอร์เซ็นต์ความคืบหน้าของงาน',
+    String(progressOf(task)),
+    async value=>{
+     const progress=Number(value);
+
+     if(!Number.isInteger(progress)||progress<0||progress>100){
+      showNotice('กรุณาใส่ตัวเลขตั้งแต่ 0 ถึง 100');
+      return;
+     }
+
+     try{
+      await updateOwnTaskProgress(task,progress);
+      showDayTasks(selectedDay);
+     }catch(error){
+      showNotice('บันทึกความคืบหน้าไม่สำเร็จ: '+error.message);
+     }
+    }
+   );
+  };
+ });
+
+ $$('[data-open-edit]').forEach(button=>{
+  button.onclick=()=>{
+   const task=tasks.find(item=>String(item.id)===button.dataset.openEdit);
+   if(task)openEdit(task);
+  };
+ });
+
+ $$('[data-submit-task]').forEach(button=>{
+  button.onclick=()=>{
+   const task=tasks.find(item=>String(item.id)===button.dataset.submitTask);
+   submitTask(task);
+  };
+ });
+
+ $$('[data-personal-color]').forEach(input=>{
+  input.onchange=()=>{
+   setMyTaskPref(Number(input.dataset.personalColor),'color',input.value);
+   showDayTasks(selectedDay);
+  };
+ });
+
+ $$('[data-personal-reminder]').forEach(input=>{
+  input.onchange=()=>{
+   const taskId=Number(input.dataset.personalReminder);
+   const task=tasks.find(item=>Number(item.id)===taskId);
+
+   setMyTaskPref(taskId,'days',input.value);
+
+   persistTaskNotificationPreference(task)
+    .catch(error=>{
+     showNotice('ซิงก์การตั้งค่าแจ้งเตือนไม่สำเร็จ: '+error.message);
+    });
+  };
+ });
+
+ $$('[data-personal-time]').forEach(input=>{
+  input.onchange=()=>{
+   const taskId=Number(input.dataset.personalTime);
+   const task=tasks.find(item=>Number(item.id)===taskId);
+
+   setMyTaskPref(taskId,'time',input.value);
+
+   persistTaskNotificationPreference(task)
+    .catch(error=>{
+     showNotice('ซิงก์เวลาแจ้งเตือนไม่สำเร็จ: '+error.message);
+    });
+  };
+ });
+
+ $$('[data-reset-personal-time]').forEach(button=>{
+  button.onclick=()=>{
+   const preferences=taskPreferences[currentEmail()]?.[button.dataset.resetPersonalTime];
+
+   if(preferences){
+    delete preferences.time;
+   }
+
+   save();
+   showDayTasks(selectedDay);
+  };
+ });
 }
 function showDayTasks(date){
  selectedDay=date;
@@ -1305,12 +1389,33 @@ function showDayTasks(date){
 
  setSaving(false);
 };
-$('#deleteTask').onclick=()=>{if(editingTask&&canEditTask(editingTask))askConfirm('ต้องการลบงานนี้ใช่ไหม?',async()=>{
-  try{if(editingTask.supabaseId){const {error}=await taskspaceSupabase.from('tasks').update({deleted_at:new Date().toISOString()}).eq('id',editingTask.supabaseId);if(error)throw error;}
-   tasks=tasks.filter(task=>task.id!==editingTask.id);save();renderProject();
-  }catch(error){showNotice('ลบงานไม่สำเร็จ: '+error.message);}
- });};
- $$('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(t=>String(t.id)===b.dataset.submitTask)));
+$('#deleteTask').onclick=()=>{
+ if(!editingTask||!canEditTask(editingTask)){
+  showNotice('คุณไม่มีสิทธิ์ลบงานนี้');
+  return;
+ }
+
+ askConfirm('ต้องการลบงานนี้ใช่ไหม?',async()=>{
+  try{
+   if(editingTask.supabaseId){
+    const {error}=await taskspaceSupabase
+     .from('tasks')
+     .update({deleted_at:new Date().toISOString()})
+     .eq('id',editingTask.supabaseId);
+
+    if(error)throw error;
+   }
+
+   tasks=tasks.filter(task=>task.id!==editingTask.id);
+   save();
+   renderProject();
+  }catch(error){
+   showNotice('ลบงานไม่สำเร็จ: '+error.message);
+  }
+ });
+};
+
+$$('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(t=>String(t.id)===b.dataset.submitTask)));
  $$('[data-open-edit]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.openEdit);if(t)openEdit(t);});
  $$('[data-progress-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(t=>String(t.id)===b.dataset.progressTask);if(!t||!canUpdateProgress(t))return showNotice('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');askNumber('ใส่เปอร์เซ็นต์ความคืบหน้าของงาน',String(progressOf(t)),async value=>{const n=Number(value);if(!Number.isInteger(n)||n<0||n>100)return showNotice('กรุณาใส่ตัวเลขตั้งแต่ 0 ถึง 100');try{await updateOwnTaskProgress(t,n);renderProject();}catch(error){showNotice('บันทึกความคืบหน้าไม่สำเร็จ: '+error.message);}});});
  $$('[data-personal-color]').forEach(el=>el.onchange=()=>{setMyTaskPref(Number(el.dataset.personalColor),'color',el.value);renderProject();});
