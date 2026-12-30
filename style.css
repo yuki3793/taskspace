@@ -642,3 +642,13 @@ button.mini-icon.danger-text{width:32px;height:32px;min-height:32px;padding:0;di
 .notification-item.read .notification-dot{background:#aab3c0}
 .notification-read-action{font-weight:600}
 @media(max-width:650px){.notification-item-actions{width:100%;justify-content:flex-start;margin-left:21px}}
+
+
+/* Native browser popups for date and time fields. */
+.picker-control{position:relative;display:flex;align-items:stretch;width:100%;min-width:0}
+.picker-control>input[data-date-entry],.picker-control>input[data-clock-entry]{flex:1;min-width:0;width:100%;padding-right:48px}
+.picker-trigger{flex:0 0 42px;display:grid;place-items:center;margin-left:-43px;z-index:1;border:0;border-radius:8px;background:transparent;color:var(--muted);cursor:pointer}
+.picker-trigger:hover{background:var(--soft);color:var(--blue)}
+.picker-trigger svg{width:19px;height:19px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round}
+.native-picker-input{position:absolute!important;right:42px;top:50%;width:1px!important;height:1px!important;min-height:1px!important;padding:0!important;margin:0!important;opacity:0;pointer-events:none;transform:translateY(-50%)}
+:root[data-theme="dark"] .picker-trigger{color:var(--muted)}
