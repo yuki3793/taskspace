@@ -99,15 +99,6 @@ async function syncTaskNotificationPreferences({uploadLegacy=true}={}){if(!authU
 const save=()=>{write('ts_projects',projects);write('ts_tasks',tasks);write('ts_profile',profile);write('ts_project_members',projectMembers);write('ts_notifications',notifications);write('ts_recent_colors_'+currentEmail(),recentColors);write('ts_task_preferences',taskPreferences);};
 function applyTheme(){const systemDark=window.matchMedia?.('(prefers-color-scheme: dark)').matches??false;const activeTheme=themePreference==='system'?(systemDark?'dark':'light'):themePreference;document.documentElement.dataset.theme=activeTheme;document.documentElement.dataset.themePreference=themePreference;}
 window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener?.('change',()=>{if(themePreference==='system')applyTheme();});
-async function getPersonalWorkspaceId(){
- const {data,error}=await taskspaceSupabase.from('workspaces').select('id').eq('created_by',authUser.id).eq('kind','personal').is('deleted_at',null).maybeSingle();
- if(error)throw error;
- if(data?.id)return data.id;
- const {data:workspaceId,error:ensureError}=await taskspaceSupabase.rpc('ensure_personal_workspace');
- if(ensureError)throw ensureError;
- if(!workspaceId)throw new Error('เซิร์ฟเวอร์สร้าง Personal Workspace ไม่สำเร็จ');
- return workspaceId;
-}
 async function callProjectInvitations(payload){
  const {data,error}=await taskspaceSupabase.functions.invoke('project-invitations',{body:payload});
  if(error){
@@ -305,12 +296,10 @@ async function persistProjectToSupabase(project,{syncFavorite=true}={}){
    if(error)throw error;
   }
  }else{
-  const workspaceId=await getPersonalWorkspaceId();
   const {data,error}=await taskspaceSupabase.rpc('create_project',{
    _name:project.name,
    _description:project.desc||null,
-   _due_date:project.deadline||null,
-   _workspace_id:workspaceId
+   _due_date:project.deadline||null
   });
   if(error)throw error;
   const projectId=typeof data==='string'?data:data?.id;
@@ -344,17 +333,15 @@ async function syncProjectsWithSupabase(){
   else if(remote&&!remote.deleted_at)delete project.deletedAt;
  }
 
- // Create only local projects that have not been synced yet. Resolve the
- // Personal Workspace once, then create independent projects concurrently.
+ // Create only local projects that have not been synced yet.
+ // The current create_project RPC accepts name, description and due date only.
  const pending=projects.filter(p=>!p.deletedAt&&!p.supabaseId&&!p.localSeed);
  if(pending.length){
-  const workspaceId=await getPersonalWorkspaceId();
   await Promise.all(pending.map(async project=>{
    const {data,error}=await taskspaceSupabase.rpc('create_project',{
     _name:project.name,
     _description:project.desc||null,
-    _due_date:project.deadline||null,
-    _workspace_id:workspaceId
+    _due_date:project.deadline||null
    });
    if(error)throw error;
    const projectId=typeof data==='string'?data:data?.id;
