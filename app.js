@@ -152,14 +152,14 @@ async function getTaskIdentityMaps(projectIds){
  projectMembers.forEach(member=>{
   const email=String(member.email||'').trim().toLowerCase();
   const userId=member.supabaseUserId||(/^[0-9a-f-]{36}$/i.test(String(member.id))?String(member.id):'');
-  if(email&&userId){emailToUser.set(email,userId);userToEmail.set(userId,email);}
+  if(userId){const identity=email||('user:'+userId);if(email)emailToUser.set(email,userId);emailToUser.set(identity,userId);userToEmail.set(userId,identity);}
  });
  if(projectIds.length){
   const {data,error}=await taskspaceSupabase.from('project_members').select('project_id,user_id,email').in('project_id',projectIds);
   if(error)throw error;
   (data||[]).forEach(member=>{
    const email=String(member.email||'').trim().toLowerCase();
-   if(email){emailToUser.set(email,member.user_id);userToEmail.set(member.user_id,email);}
+   const identity=email||('user:'+member.user_id);emailToUser.set(identity,member.user_id);if(email)emailToUser.set(email,member.user_id);userToEmail.set(member.user_id,identity);
   });
  }
  projects.forEach(project=>{
@@ -747,12 +747,12 @@ function renderProject(){
  
   $('#prevMonth').onclick=()=>{viewDate=new Date(year,month-(calendarViewMode==='year'?12:1),1);renderProject();};$('#nextMonth').onclick=()=>{viewDate=new Date(year,month+(calendarViewMode==='year'?12:1),1);renderProject();};$('#todayBtn').onclick=()=>{viewDate=new Date();calendarViewMode='month';renderProject();};$('#monthViewBtn').onclick=()=>{calendarViewMode='month';renderProject();};$('#yearViewBtn').onclick=()=>{calendarViewMode='year';renderProject();};$$('[data-open-year-month]').forEach(button=>button.onclick=()=>{viewDate=new Date(year,Number(button.dataset.openYearMonth),1);calendarViewMode='month';renderProject();});
  let memberOptions=[],choiceMarkupVersion=0,renderedChoiceVersion=-1,colorPickerSignature='';
- function refreshProjectActionContext(){memberOptions=projectMembersFor(id).filter(member=>!member.isPrimaryOwner&&String(member.supabaseUserId||'')!==String(project.createdBy||'')&&String(member.email||'').trim());choiceMarkupVersion++;}
+ function refreshProjectActionContext(){memberOptions=projectMembersFor(id).filter(member=>{const userId=member.supabaseUserId||(/^[0-9a-f-]{36}$/i.test(String(member.id))?String(member.id):'');return Boolean(userId&&!member.isPrimaryOwner&&userId!==String(project.createdBy||''));});choiceMarkupVersion++;}
  refreshProjectActionContext();
  function renderChoices(container,name,selected=[]){
   const host=$(container),selectedSet=new Set(selected.map(x=>String(x).toLowerCase()));
   if(host.dataset.choiceVersion!==String(choiceMarkupVersion)){
-   const makeOptions=field=>{const unique=new Map();memberOptions.forEach(member=>{const email=String(member.email||'').trim().toLowerCase();if(email&&!unique.has(email))unique.set(email,member);});return [...unique.values()].map(m=>`<label class="choice-item"><input type="checkbox" name="${field}" value="${esc(m.email)}"><span>${esc(m.name||m.email)} <small>${esc(m.email)}</small></span></label>`).join('')||'<small>ยังไม่มีลูกทีมในโปรเจกต์นี้ที่เลือกได้</small>';};
+   const makeOptions=field=>{const unique=new Map();memberOptions.forEach(member=>{const userId=member.supabaseUserId||(/^[0-9a-f-]{36}$/i.test(String(member.id))?String(member.id):'');const email=String(member.email||'').trim().toLowerCase();const identity=email||('user:'+userId);if(userId&&!unique.has(identity))unique.set(identity,{...member,identity,email});});return [...unique.values()].map(m=>`<label class="choice-item"><input type="checkbox" name="${field}" value="${esc(m.identity)}"><span>${esc(m.name||m.email||'สมาชิก')} <small>${esc(m.email||'สมาชิกโปรเจกต์')}</small></span></label>`).join('')||'<small>ยังไม่มีลูกทีมในโปรเจกต์นี้ที่เลือกได้</small>';};
    host.innerHTML=makeOptions(name);host.dataset.choiceVersion=String(choiceMarkupVersion);
   }
   $$('input[name="'+name+'"]',host).forEach(input=>{input.checked=selectedSet.has(input.value.toLowerCase());});
