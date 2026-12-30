@@ -3,21 +3,12 @@ const { one: $, all: $$ } = window.TaskspaceDOM;
 
 let activeStorageScope=sessionStorage.getItem('ts_auth_scope')||'guest';
 const scopedStorageKey=key=>'taskspace:'+activeStorageScope+':'+key;
-const read = (key, fallback) => { try { const scoped=localStorage.getItem(scopedStorageKey(key));
-    const legacy=activeStorageScope==='guest'?localStorage.getItem(key):null;
-    return JSON.parse(scoped??legacy)??fallback;
-     } catch { return fallback;
-     } };
+const read = (key, fallback) => { try { const scoped=localStorage.getItem(scopedStorageKey(key));const legacy=activeStorageScope==='guest'?localStorage.getItem(key):null;return JSON.parse(scoped??legacy)??fallback; } catch { return fallback; } };
 const write = (key, value) => localStorage.setItem(scopedStorageKey(key), JSON.stringify(value));
 let authUser=null;
 const {todayISO,dateISO,formatDate,parseDisplayDate,validClock,shiftDate}=window.TaskspaceDate;
 
-document.addEventListener('input',event=>{const input=event.target;
-  if(input.matches('[data-date-entry]')){const d=input.value.replace(/\D/g,'').slice(0,6);
-    input.value=d.length>4?d.slice(0,2)+'/'+d.slice(2,4)+'/'+d.slice(4):d.length>2?d.slice(0,2)+'/'+d.slice(2):d;
-    }else if(input.matches('[data-clock-entry]')){const t=input.value.replace(/\D/g,'').slice(0,4);
-    input.value=t.length>2?t.slice(0,2)+':'+t.slice(2):t;
-    }});
+document.addEventListener('input',event=>{const input=event.target;if(input.matches('[data-date-entry]')){const d=input.value.replace(/\D/g,'').slice(0,6);input.value=d.length>4?d.slice(0,2)+'/'+d.slice(2,4)+'/'+d.slice(4):d.length>2?d.slice(0,2)+'/'+d.slice(2):d;}else if(input.matches('[data-clock-entry]')){const t=input.value.replace(/\D/g,'').slice(0,4);input.value=t.length>2?t.slice(0,2)+':'+t.slice(2):t;}});
 const demoProjectDefinitions=[
  {name:'Website redesign',desc:'ออกแบบและพัฒนาเว็บไซต์จัดการงาน'},
  {name:'Database assignment',desc:'ออกแบบฐานข้อมูลและเขียน SQL'},
@@ -49,14 +40,11 @@ let testNotificationInterval=null;
 
 let taskPreferences=read('ts_task_preferences',{});
 let recentColors=read('ts_recent_colors_'+String(profile.email||'').toLowerCase(),[]);
-let themePreference=(()=>{const value=localStorage.getItem('taskspace_theme_preference')||read('ts_theme','dark');
-  return ['dark','light','system'].includes(value)?value:'dark';
-  })();
+let themePreference=(()=>{const value=localStorage.getItem('taskspace_theme_preference')||read('ts_theme','dark');return ['dark','light','system'].includes(value)?value:'dark';})();
 let viewDate=new Date();
 let currentTaskId=null,selectedDay=todayISO();
 const palette=['#E53935','#D81B60','#8E24AA','#5E35B1','#3949AB','#1E88E5','#039BE5','#00ACC1','#00897B','#43A047','#7CB342','#C0CA33','#FDD835','#FB8C00','#F4511E','#6D4C41'];
-const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;
-',"'":'&#39;'}[c]));
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const initials=n=>(n||'U').trim().split(/\s+/).slice(0,2).map(x=>x[0]).join('').toUpperCase();
 const currentEmail=()=>String(profile.email||'').toLowerCase();
 function avatarMarkup(name,photo,className='avatar-image'){const safePhoto=String(photo||'').trim();return safePhoto?`<img class="${className}" src="${esc(safePhoto)}" alt="รูปโปรไฟล์ ${esc(name||'ผู้ใช้')}" loading="lazy">`:esc(initials(name));}
