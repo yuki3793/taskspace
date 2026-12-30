@@ -39,10 +39,6 @@ set progress = case
     select round(avg(tp.progress))::smallint
     from public.task_participants tp
     where tp.task_id = t.id
-  ), (
-    select round(avg(lp.progress))::smallint
-    from public.task_progress lp
-    where lp.task_id = t.id
   ), 0)
 end;
 
@@ -443,7 +439,32 @@ for insert
 to authenticated
 with check (created_by = (select auth.uid()));
 
+drop policy if exists projects_select_members on public.projects;
+create policy projects_select_members
+on public.projects
+for select
+to authenticated
+using (private.is_project_member(id) and deleted_at is null);
+
+drop policy if exists projects_update_managers on public.projects;
+drop policy if exists projects_update_owner_admin on public.projects;
+create policy projects_update_managers
+on public.projects
+for update
+to authenticated
+using (private.can_manage_project(id))
+with check (private.can_manage_project(id));
+
+drop policy if exists tasks_select_members on public.tasks;
+drop policy if exists tasks_select_project_members on public.tasks;
+create policy tasks_select_project_members
+on public.tasks
+for select
+to authenticated
+using (private.is_project_member(project_id) and deleted_at is null);
+
 drop policy if exists tasks_insert_members on public.tasks;
+drop policy if exists tasks_insert_project_members on public.tasks;
 create policy tasks_insert_members
 on public.tasks
 for insert
@@ -462,6 +483,7 @@ with check (
 );
 
 drop policy if exists tasks_update_members on public.tasks;
+drop policy if exists tasks_update_project_members on public.tasks;
 create policy tasks_update_members
 on public.tasks
 for update
