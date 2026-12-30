@@ -1008,7 +1008,7 @@ function refreshTaskAssigneeChoices(){
   const modal=document.getElementById('taskModal');
   if(!modal?.classList.contains('open'))return;
 
-  const selected=$('input[name="assignees"]',$('#assigneeChoices'))
+  const selected=$$('input[name="assignees"]',$('#assigneeChoices'))
    .filter(input=>input.checked)
    .map(input=>input.value);
 
