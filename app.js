@@ -729,13 +729,47 @@ function bindNav(){
 }
 function taskCard(t,showProject=false){
  const p=projects.find(x=>Number(x.id)===Number(t.projectId));
- return `<div class="todo-item task-side-item"><div class="todo-title-row"><span class="task-color" style="background:${esc(taskColor(t))}"></span><strong>${esc(t.title)}</strong><button type="button" class="mini-icon task-row-remove" data-delete-task="${t.id}" title="ลบรายการ" aria-label="ลบรายการ">×</button></div>${showProject&&p?'<small>'+esc(p.name)+'</small>':''}<small>กำหนดส่ง ${esc(formatDate(t.deadline)||'ไม่ระบุ')}</small><div class="side-task-actions"><button class="text-button" data-open-task="${t.id}">เปิดงาน</button></div></div>`;
+ return `<div class="todo-item task-side-item"><div class="todo-title-row"><span class="task-color" style="background:${esc(taskColor(t))}"></span><strong>${esc(t.title)}</strong>${isProjectManager(t.projectId)?'<button type="button" class="mini-icon task-row-remove" data-delete-task="'+t.id+'" title="ลบรายการ" aria-label="ลบรายการ">×</button>':''}</div>${showProject&&p?'<small>'+esc(p.name)+'</small>':''}<small>กำหนดส่ง ${esc(formatDate(t.deadline)||'ไม่ระบุ')}</small><div class="side-task-actions"><button class="text-button" data-open-task="${t.id}">เปิดงาน</button></div></div>`;
 }
 function bindSideActions(){
- $$('[data-delete-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.deleteTask);if(!t||!canEditTask(t)){showNotice('คุณไม่มีสิทธิ์ลบงานนี้');return;}askConfirm('ต้องการลบงานนี้ใช่ไหม?',async()=>{try{if(t.supabaseId){const {error}=await taskspaceSupabase.from('tasks').update({deleted_at:new Date().toISOString()}).eq('id',t.supabaseId);if(error)throw error;}tasks=tasks.filter(x=>x.id!==t.id);save();location.reload();}catch(error){showNotice('ลบงานไม่สำเร็จ: '+error.message);}});});
- $$('[data-open-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.openTask);if(t)location.href='project.html?id='+t.projectId+'&task='+t.id;});
+ $$('[data-delete-task]').forEach(button=>{
+  button.onclick=()=>{
+   const task=tasks.find(item=>String(item.id)===button.dataset.deleteTask);
+
+   if(!task||!isProjectManager(task.projectId)){
+    showNotice('เฉพาะเจ้าของหรือผู้ดูแลโปรเจกต์เท่านั้นที่ลบงานได้');
+    return;
+   }
+
+   askConfirm('ต้องการลบงานนี้ใช่ไหม?',async()=>{
+    try{
+     if(task.supabaseId){
+      const {error}=await taskspaceSupabase
+       .from('tasks')
+       .update({deleted_at:new Date().toISOString()})
+       .eq('id',task.supabaseId);
+
+      if(error)throw error;
+     }
+
+     tasks=tasks.filter(item=>item.id!==task.id);
+     save();
+     location.reload();
+    }catch(error){
+     showNotice('ลบงานไม่สำเร็จ: '+error.message);
+    }
+   });
+  };
+ });
  
- $$('[data-submit-task]').forEach(b=>b.onclick=()=>submitTask(tasks.find(x=>String(x.id)===b.dataset.submitTask)));
+ $$('[data-open-task]').forEach(button=>{
+  button.onclick=()=>{
+   const task=tasks.find(item=>String(item.id)===button.dataset.openTask);
+   if(task){
+    location.href='project.html?id='+task.projectId+'&task='+task.id;
+   }
+  };
+ });
 }
 function homeSidePanel(){
  const groups=projects.filter(p=>!p.deletedAt).map(p=>({project:p,items:tasks.filter(t=>Number(t.projectId)===Number(p.id)&&canSeeTask(t)&&statusFor(t)!=='done')})).filter(g=>g.items.length);
@@ -1482,7 +1516,7 @@ function showDayTasks(date){
  setSaving(false);
 };
 $('#deleteTask').onclick=()=>{
- if(!editingTask||!canEditTask(editingTask)){
+ if(!editingTask||!isProjectManager(editingTask.projectId)){
   showNotice('คุณไม่มีสิทธิ์ลบงานนี้');
   return;
  }
