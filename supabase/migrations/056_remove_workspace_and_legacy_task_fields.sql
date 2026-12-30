@@ -25,6 +25,8 @@ $function$;
 drop trigger if exists tasks_sync_progress_to_legacy_participants
   on public.tasks;
 
+drop function if exists private.sync_task_progress_to_legacy_participants();
+
 -- Remove old task-editor RPC wrappers. The current app uses the atomic
 -- save_task_with_editors RPC and the task-level progress RPC.
 drop function if exists public.replace_task_participants_v2(
@@ -32,6 +34,9 @@ drop function if exists public.replace_task_participants_v2(
 );
 
 drop function if exists public.replace_task_editors(uuid, uuid[]);
+drop function if exists public.replace_task_participants(
+  uuid, uuid, uuid[], uuid[]
+);
 
 drop function if exists public.taskspace_set_task_progress(
   uuid, uuid, integer
