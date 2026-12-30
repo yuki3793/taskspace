@@ -476,6 +476,10 @@ async function updateOwnTaskProgress(task, value) {
     throw new Error('ความคืบหน้าต้องเป็นจำนวนเต็มตั้งแต่ 0 ถึง 100');
   }
 
+  if (nextProgress === 100 && String(task.date || '') > todayISO()) {
+    throw new Error('ยังส่งงานไม่ได้ งานนี้เริ่มได้ตั้งแต่วันที่ ' + formatDate(task.date));
+  }
+
   const previousProgress = Number(task.progress) || 0;
 
   task.progress = nextProgress;
