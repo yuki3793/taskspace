@@ -545,7 +545,7 @@ async function updateOwnTaskProgress(task, value) {
   const nextProgress=Number(value);
   if(!Number.isInteger(nextProgress)||nextProgress<0||nextProgress>100)throw new Error('ความคืบหน้าต้องเป็นจำนวนเต็มตั้งแต่ 0 ถึง 100');
   if(nextProgress===100&&String(task.date||'')>todayISO())throw new Error('ยังส่งงานไม่ได้ งานนี้เริ่มได้ตั้งแต่วันที่ '+formatDate(task.date));
-  const identity=currentEmail();
+  const identity=taskProgressPeople(task).find(taskIdentityMatchesCurrentUser)||currentEmail();
   const previousOwn=memberProgressOf(task,identity);
   const previousAggregate=Number(task.progress)||0;
   task.memberProgress||={};
@@ -906,7 +906,8 @@ function memberProgressOf(task, identity) {
   return Math.max(0, Math.min(100, Number(task?.memberProgress?.[identity]) || 0));
 }
 function currentTaskProgress(task) {
-  return memberProgressOf(task, currentEmail());
+  const identity = taskProgressPeople(task).find(taskIdentityMatchesCurrentUser);
+  return memberProgressOf(task, identity || currentEmail());
 }
 // Only assigned editors update their own progress entry.
 function canUpdateProgress(task) {
