@@ -95,7 +95,7 @@ async function uploadProfileAvatar(file){if(!file)return;if(!/^image\/(jpeg|png|
 const myTaskPrefs=t=>taskPreferences[currentEmail()]?.[t.id]||{};
 const taskColor=t=>myTaskPrefs(t).color||t.color||'#2878e5';
 function setMyTaskPref(taskId,key,value){taskPreferences[currentEmail()]??={};taskPreferences[currentEmail()][taskId]??={};taskPreferences[currentEmail()][taskId][key]=value;write('ts_task_preferences',taskPreferences);}
-async function persistTaskNotificationPreference(task){if(!authUser||!task?.supabaseId)return;const pref=myTaskPrefs(task);if(pref.days==null&&pref.time==null&&pref.muted==null)return;const rawDays=pref.days;const reminderDays=rawDays==null||rawDays==='inherit'?null:rawDays==='none'?-1:Number(rawDays);const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Bangkok';const reminderTime=validClock(pref.time)?pref.time:'09:00';const {error}=await taskspaceSupabase.from('task_notification_preferences').upsert({user_id:authUser.id,task_id:task.supabaseId,reminder_days:reminderDays,reminder_time:reminderTime,timezone,muted:Boolean(pref.muted),updated_at:new Date().toISOString()},{onConflict:'user_id,task_id'});if(error)throw error;}
+async function persistTaskNotificationPreference(task,preference=myTaskPrefs(task)){if(!authUser||!task?.supabaseId)return;const pref=preference||{};if(pref.days==null&&pref.time==null&&pref.muted==null)return;const rawDays=pref.days;const reminderDays=rawDays==null||rawDays==='inherit'?null:rawDays==='none'?-1:Number(rawDays);const timezone=Intl.DateTimeFormat().resolvedOptions().timeZone||'Asia/Bangkok';const reminderTime=validClock(pref.time)?pref.time:'09:00';const {error}=await taskspaceSupabase.from('task_notification_preferences').upsert({user_id:authUser.id,task_id:task.supabaseId,reminder_days:reminderDays,reminder_time:reminderTime,timezone,muted:Boolean(pref.muted),updated_at:new Date().toISOString()},{onConflict:'user_id,task_id'});if(error)throw error;}
 async function syncTaskNotificationPreferences({uploadLegacy=true}={}){if(!authUser)return;const active=tasks.filter(task=>task.supabaseId&&!task.deletedAt);if(!active.length)return;const ids=active.map(task=>task.supabaseId);const {data,error}=await taskspaceSupabase.from('task_notification_preferences').select('task_id,reminder_days,reminder_time,timezone,muted').eq('user_id',authUser.id).in('task_id',ids);if(error)throw error;const remoteByTask=new Map((data||[]).map(row=>[row.task_id,row]));for(const task of active){const remote=remoteByTask.get(task.supabaseId);taskPreferences[currentEmail()]??={};const local=taskPreferences[currentEmail()][task.id]||{};if(remote)taskPreferences[currentEmail()][task.id]={...local,days:remote.reminder_days==null?'inherit':Number(remote.reminder_days)===-1?'none':String(remote.reminder_days),time:String(remote.reminder_time||'09:00').slice(0,5),muted:Boolean(remote.muted)};else if(uploadLegacy&&(local.days!=null||local.time!=null||local.muted!=null))await persistTaskNotificationPreference(task);}write('ts_task_preferences',taskPreferences);}
 const save=()=>{write('ts_projects',projects);write('ts_tasks',tasks);write('ts_profile',profile);write('ts_project_members',projectMembers);write('ts_notifications',notifications);write('ts_recent_colors_'+currentEmail(),recentColors);write('ts_task_preferences',taskPreferences);};
 function applyTheme(){const systemDark=window.matchMedia?.('(prefers-color-scheme: dark)').matches??false;const activeTheme=themePreference==='system'?(systemDark?'dark':'light'):themePreference;document.documentElement.dataset.theme=activeTheme;document.documentElement.dataset.themePreference=themePreference;}
@@ -758,22 +758,65 @@ function renderProject(){
   $$('input[name="'+name+'"]',host).forEach(input=>{input.checked=selectedSet.has(input.value.toLowerCase());});
  }
 
- function renderColorPicker(selected='#2878e5'){
-  const recent=recentColors.slice(0,4),signature=recent.join('|')+'::'+palette.join('|');
-  if(colorPickerSignature!==signature){
-   $('#colorPicker').innerHTML=`<div class="recent-color-row"><b>ใช้ล่าสุด</b>${recent.map(c=>`<button type="button" class="color-swatch" data-pick-color="${c}" style="--swatch:${c}" title="${c}"></button>`).join('')||'<small>ยังไม่มี</small>'}</div><div class="standard-color-grid">${palette.map(c=>`<button type="button" class="color-swatch" data-pick-color="${c}" style="--swatch:${c}" title="${c}"></button>`).join('')}</div><div class="field color-wheel-field"><label>วงล้อสี / สีที่กำหนดเอง</label><input type="color" id="customColor"></div>`;
-   $$('[data-pick-color]').forEach(b=>b.onclick=()=>setColor(b.dataset.pickColor));
-   $('#customColor').oninput=e=>setColor(e.target.value);colorPickerSignature=signature;
-  }
-  $$('[data-pick-color]').forEach(b=>b.classList.toggle('selected',b.dataset.pickColor.toLowerCase()===String(selected).toLowerCase()));
-  $('#customColor').value=selected;
+ function normalizeTaskColor(value){
+  const color=String(value||'').trim();
+  return /^#[0-9a-f]{6}$/i.test(color)?color.toLowerCase():'';
  }
- function setColor(c){$('#taskForm').elements.color.value=c;$$('[data-pick-color]').forEach(b=>b.classList.toggle('selected',b.dataset.pickColor.toLowerCase()===String(c).toLowerCase()));const pickerColor=$('#customColor');if(pickerColor)pickerColor.value=c;}
- let editingTask=null;
+ function setColor(value){
+  const color=normalizeTaskColor(value);
+  if(!color)return;
+  const form=$('#taskForm');
+  const colorField=form?.elements?.namedItem('color');
+  if(colorField)colorField.value=color;
+  const host=$('#colorPicker');
+  if(!host)return;
+  $('[data-pick-color]',host).forEach(button=>button.classList.toggle('selected',button.dataset.pickColor.toLowerCase()===color));
+  const picker=host.querySelector('#customColor');
+  if(picker&&picker.value!==color)picker.value=color;
+ }
+ function renderColorPicker(selected='#2878e5'){
+  const host=$('#colorPicker');
+  if(!host)return;
+  const color=normalizeTaskColor(selected)||'#2878e5';
+  const recent=recentColors.slice(0,4),signature=recent.join('|')+'::'+palette.join('|');
+  if(host.dataset.signature!==signature||!host.querySelector('#customColor')){
+   host.innerHTML=`<div class="recent-color-row"><b>ใช้ล่าสุด</b>${recent.map(c=>`<button type="button" class="color-swatch" data-pick-color="${c}" style="--swatch:${c}" title="${c}"></button>`).join('')||'<small>ยังไม่มี</small>'}</div><div class="standard-color-grid">${palette.map(c=>`<button type="button" class="color-swatch" data-pick-color="${c}" style="--swatch:${c}" title="${c}"></button>`).join('')}</div><div class="field color-wheel-field"><label>วงล้อสี / สีที่กำหนดเอง</label><input type="color" id="customColor"></div>`;
+   host.dataset.signature=signature;
+  }
+  if(host.dataset.eventsBound!=='true'){
+   host.addEventListener('click',event=>{
+    const button=event.target.closest?.('[data-pick-color]');
+    if(button&&host.contains(button))setColor(button.dataset.pickColor);
+   });
+   host.addEventListener('input',event=>{
+    if(event.target.matches?.('#customColor'))setColor(event.target.value);
+   });
+   host.dataset.eventsBound='true';
+  }
+  $('[data-pick-color]',host).forEach(button=>button.classList.toggle('selected',button.dataset.pickColor.toLowerCase()===color));
+  const picker=host.querySelector('#customColor');
+  if(picker)picker.value=color;
+ }
+ let editingTask=null,taskFormSaving=false,initialTaskReminderSettings=null;
+ function readTaskReminderSettings(isManager){
+  return {
+   days:$('#taskPersonalReminderDays')?.value||'inherit',
+   time:(isManager?$('#reminderTime'):$('#taskPersonalReminderTime'))?.value||'09:00',
+   muted:Boolean($('#taskCreateMuteNotifications')?.checked)
+  };
+ }
+ function sameTaskReminderSettings(left,right){
+  return Boolean(left&&right&&left.days===right.days&&left.time===right.time&&left.muted===right.muted);
+ }
+ function commitTaskPreferences(taskId,preferences){
+  taskPreferences[currentEmail()]??={};
+  taskPreferences[currentEmail()][taskId]={...preferences};
+  write('ts_task_preferences',taskPreferences);
+ }
  async function refreshTaskAssigneeOptions(){if(project.supabaseId){try{const data=await syncProjectMembers(project,id);const members=Array.isArray(data.members)?data.members:[];if(members.length){projectMembers=projectMembers.filter(member=>Number(member.projectId)!==Number(id));members.forEach(member=>projectMembers.push({id:member.userId||member.id,supabaseUserId:member.userId||member.id,projectId:id,name:member.name||member.email||'สมาชิก',email:String(member.email||'').trim().toLowerCase(),photo:member.avatarUrl||'',role:member.role||'member',isPrimaryOwner:Boolean(member.isPrimaryOwner)||String(member.userId||member.id||'')===String(project.createdBy||''),status:'accepted'}));}}catch(error){console.warn('Task assignee member refresh failed:',error);showNotice('โหลดรายชื่อลูกทีมไม่สำเร็จ: '+error.message);}}refreshProjectActionContext();}
  function refreshTaskAssigneeChoices(){refreshTaskAssigneeOptions().then(()=>{if(!document.getElementById('taskModal')?.classList.contains('open'))return;const selected=Array.from($('input[name="assignees"]',$('#assigneeChoices'))).filter(input=>input.checked).map(input=>input.value);renderChoices('#assigneeChoices','assignees',selected);});}
  async function openCreate(date=todayISO()){editingTask=null;$('#taskForm').reset();document.querySelectorAll('#taskForm .field').forEach(field=>field.style.display='');$('#taskForm .form-grid').style.display='';if($('#personalEditTimeField'))$('#personalEditTimeField').style.display='none';const f=$('#taskForm').elements;f.date.value=date;f.deadline.value=date;f.reminder.value='1';f.reminderTime.value='09:00';f.color.value='#2878e5';$('#taskModalTitle').textContent='สร้างงาน';$('#taskModalSubtitle').textContent='กำหนดรายละเอียดและเลือกลูกทีมสำหรับงานนี้';$('#saveTaskBtn').textContent='สร้างงาน';$('#deleteTask').style.display='none';$('#personalReminderSettings').style.display='none';$('#taskCreateMuteField').style.display='';$('#taskCreateMuteNotifications').checked=false;renderChoices('#assigneeChoices','assignees',[currentEmail()]);renderColorPicker();if(document.getElementById('dayModal')?.classList.contains('open'))showModalStep('taskModal','dayModal');else showModalStep('taskModal');refreshTaskAssigneeChoices();}
- async function openEdit(t){if(!canSeeTask(t)){showNotice('คุณไม่มีสิทธิ์แก้ไขงานนี้');return;}const manager=isTaskManager(t);editingTask=t;const f=$('#taskForm').elements;f.title.value=t.title;f.desc.value=t.desc||'';f.date.value=t.date||todayISO();f.deadline.value=t.deadline||t.date||todayISO();f.reminder.value=t.reminder||'none';f.reminderTime.value=myTaskPrefs(t).time||projects.find(p=>Number(p.id)===Number(t.projectId))?.reminderTime||'09:00';f.color.value=t.color||'#2878e5';const taskPref=myTaskPrefs(t);$('#taskPersonalReminderDays').value=taskPref.days??'inherit';$('#taskPersonalReminderTime').value=taskPref.time||'09:00';$('#taskCreateMuteNotifications').checked=Boolean(taskPref.muted);$('#taskCreateMuteField').style.display='';$('#taskModalTitle').textContent='แก้ไขงาน';$('#taskModalSubtitle').textContent=manager?'แก้ไขรายละเอียดงานได้ทั้งหมด':'แก้ไขได้เฉพาะสีและเวลาแจ้งเตือนของคุณ';$('#saveTaskBtn').textContent='บันทึก';$('#deleteTask').style.display=manager?'inline-block':'none';renderChoices('#assigneeChoices','assignees',t.assignees||[]);renderColorPicker(f.color.value);let personalTime=$('#personalEditTime');if(!personalTime){const field=document.createElement('div');field.className='field';field.id='personalEditTimeField';field.innerHTML='<label for="personalEditTime">เวลาแจ้งเตือน (24 ชั่วโมง)</label><input type="text" id="personalEditTime" inputmode="numeric" maxlength="5" data-clock-entry placeholder="HH:MM" pattern="(?:[01]\\d|2[0-3]):[0-5]\\d" value="09:00">';$('#colorPicker').closest('.field').after(field);personalTime=$('#personalEditTime');}const reminderProject=projects.find(p=>Number(p.id)===Number(t.projectId));personalTime.value=myTaskPrefs(t).time||reminderProject?.reminderTime||'09:00';document.querySelectorAll('#taskForm .field').forEach(field=>field.style.display=manager?'':'none');$('#colorPicker').closest('.field').style.display='';$('#personalEditTimeField').style.display='none';$('#personalReminderSettings').style.display='';$('#taskForm .form-grid').style.display=manager?'':'none';$('#reminderTimeField').style.display=manager?'':'none';$('#deleteTask').style.display=manager?'inline-block':'none';if(document.getElementById('dayModal')?.classList.contains('open'))showModalStep('taskModal','dayModal');else showModalStep('taskModal');refreshTaskAssigneeChoices();}
+ async function openEdit(t){if(!canSeeTask(t)){showNotice('คุณไม่มีสิทธิ์แก้ไขงานนี้');return;}const manager=isTaskManager(t);editingTask=t;const f=$('#taskForm').elements;f.title.value=t.title;f.desc.value=t.desc||'';f.date.value=t.date||todayISO();f.deadline.value=t.deadline||t.date||todayISO();f.reminder.value=t.reminder||'none';f.reminderTime.value=myTaskPrefs(t).time||projects.find(p=>Number(p.id)===Number(t.projectId))?.reminderTime||'09:00';f.color.value=t.color||'#2878e5';const taskPref=myTaskPrefs(t);$('#taskPersonalReminderDays').value=taskPref.days??'inherit';$('#taskPersonalReminderTime').value=taskPref.time||'09:00';$('#taskCreateMuteNotifications').checked=Boolean(taskPref.muted);$('#taskCreateMuteField').style.display='';$('#taskModalTitle').textContent='แก้ไขงาน';$('#taskModalSubtitle').textContent=manager?'แก้ไขรายละเอียดงานได้ทั้งหมด':'แก้ไขได้เฉพาะสีและเวลาแจ้งเตือนของคุณ';$('#saveTaskBtn').textContent='บันทึก';$('#deleteTask').style.display=manager?'inline-block':'none';renderChoices('#assigneeChoices','assignees',t.assignees||[]);renderColorPicker(f.color.value);let personalTime=$('#personalEditTime');if(!personalTime){const field=document.createElement('div');field.className='field';field.id='personalEditTimeField';field.innerHTML='<label for="personalEditTime">เวลาแจ้งเตือน (24 ชั่วโมง)</label><input type="text" id="personalEditTime" inputmode="numeric" maxlength="5" data-clock-entry placeholder="HH:MM" pattern="(?:[01]\\d|2[0-3]):[0-5]\\d" value="09:00">';$('#colorPicker').closest('.field').after(field);personalTime=$('#personalEditTime');}const reminderProject=projects.find(p=>Number(p.id)===Number(t.projectId));personalTime.value=myTaskPrefs(t).time||reminderProject?.reminderTime||'09:00';initialTaskReminderSettings=readTaskReminderSettings(manager);document.querySelectorAll('#taskForm .field').forEach(field=>field.style.display=manager?'':'none');$('#colorPicker').closest('.field').style.display='';$('#personalEditTimeField').style.display='none';$('#personalReminderSettings').style.display='';$('#taskForm .form-grid').style.display=manager?'':'none';$('#reminderTimeField').style.display=manager?'':'none';$('#deleteTask').style.display=manager?'inline-block':'none';if(document.getElementById('dayModal')?.classList.contains('open'))showModalStep('taskModal','dayModal');else showModalStep('taskModal');refreshTaskAssigneeChoices();}
  function bindDayTaskActions(){
  $$('[data-progress-task]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.progressTask);if(!t||!canUpdateProgress(t))return showNotice('คุณไม่มีสิทธิ์อัปเดตความคืบหน้างานนี้');askNumber('ใส่เปอร์เซ็นต์ความคืบหน้าของงาน',String(progressOf(t)),async value=>{const n=Number(value);if(!Number.isInteger(n)||n<0||n>100)return showNotice('กรุณาใส่ตัวเลขตั้งแต่ 0 ถึง 100');try{await updateOwnTaskProgress(t,n);showDayTasks(selectedDay);}catch(error){showNotice('บันทึกความคืบหน้าไม่สำเร็จ: '+error.message);}});});
  $$('[data-open-edit]').forEach(b=>b.onclick=()=>{const t=tasks.find(x=>String(x.id)===b.dataset.openEdit);if(t)openEdit(t);});
@@ -824,27 +867,117 @@ function showDayTasks(date){
   showDayTasks(day.dataset.date);
  },true);
  $$('[data-close-task]').forEach(b=>b.onclick=()=>closeModalStep('taskModal'));
- $('#taskForm').onsubmit=async e=>{e.preventDefault();const f=new FormData(e.currentTarget),v=$('#taskForm').elements;if(editingTask&&!isTaskManager(editingTask)){if(!canSeeTask(editingTask))return showNotice('คุณไม่มีสิทธิ์แก้ไขงานนี้');const clock=$('#taskPersonalReminderTime').value||'09:00';if(!validClock(clock))return showNotice('กรุณากรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30 หรือ 18:45');setMyTaskPref(editingTask.id,'color',v.color.value);setMyTaskPref(editingTask.id,'days',$('#taskPersonalReminderDays').value);setMyTaskPref(editingTask.id,'time',clock);setMyTaskPref(editingTask.id,'muted',$('#taskCreateMuteNotifications').checked);try{await persistTaskNotificationPreference(editingTask);}catch(error){return showNotice('บันทึกการตั้งค่าแจ้งเตือนไม่สำเร็จ: '+error.message);}save();const returnToDay=$('#taskModal').dataset.returnModal==='dayModal';closeModalStep('taskModal',false);renderProject();if(returnToDay)document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();showNotice('บันทึกสีและเวลาแจ้งเตือนส่วนตัวแล้ว');return;}if(editingTask){const clock=$('#taskPersonalReminderTime').value||$('#reminderTime')?.value||'09:00';if(!validClock(clock))return showNotice('กรุณากรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30 หรือ 18:45');setMyTaskPref(editingTask.id,'time',clock);setMyTaskPref(editingTask.id,'days',$('#taskPersonalReminderDays').value);setMyTaskPref(editingTask.id,'muted',Boolean($('#taskCreateMuteNotifications')?.checked??$('#taskMuteNotifications')?.checked??false));}const taskDate=parseDisplayDate(f.get('date')),taskDeadline=parseDisplayDate(f.get('deadline'));if(!taskDate||!taskDeadline)return showNotice('กรุณากรอกวันที่เป็น วว/ดด/ปป เช่น 27/12/26');if(taskDeadline<taskDate)return showNotice('วันที่ต้องส่งต้องไม่ก่อนวันที่เริ่ม');const assignees=[...$$('input[name="assignees"]:checked')].map(x=>x.value),workers=assignees.slice();if(editingTask&&!isTaskManager(editingTask))return showNotice('คุณไม่มีสิทธิ์แก้ไขข้อมูลงานนี้');
- const previousTask=editingTask?JSON.parse(JSON.stringify(editingTask)):null;
- const data={title:f.get('title'),desc:f.get('desc'),date:taskDate,deadline:taskDeadline,taskManager:'',taskManagers:[],assignees,workers,reminder:f.get('reminder'),color:f.get('color'),projectId:id};
- if(editingTask){
-  if(!isTaskManager(editingTask)){data.taskManager=editingTask.taskManager;data.taskManagers=editingTask.taskManagers||[editingTask.taskManager];data.assignees=editingTask.assignees;data.workers=editingTask.workers;data.reminder=editingTask.reminder;}
-  Object.assign(editingTask,data);
- }else{
-  tasks.push({id:Date.now(),...data,status:'todo',progress:0,progressByUser:Object.fromEntries(assignees.map(a=>[a,0]))});
- }
- const savedTask=editingTask||tasks[tasks.length-1];
- const reminderClock=v.reminderTime?.value||'09:00';if(!validClock(reminderClock))return showNotice('กรุณาเลือกเวลาแจ้งเตือน');setMyTaskPref(savedTask.id,'time',reminderClock);if(editingTask){setMyTaskPref(savedTask.id,'days',$('#taskPersonalReminderDays').value);setMyTaskPref(savedTask.id,'muted',Boolean($('#taskCreateMuteNotifications')?.checked??$('#taskMuteNotifications')?.checked??false));}else{setMyTaskPref(savedTask.id,'muted',$('#taskCreateMuteNotifications').checked);}
- try{await persistTaskToSupabase(savedTask,project);}
- catch(error){
-  if(previousTask)Object.assign(editingTask,previousTask);
-  else tasks=tasks.filter(task=>task!==savedTask);
-  save();showNotice('ซิงก์งานไม่สำเร็จ: '+error.message);return;
- }
- try{await persistTaskNotificationPreference(savedTask);}
- catch(error){showNotice('บันทึกงานแล้ว แต่ซิงก์เวลาแจ้งเตือนไม่สำเร็จ: '+error.message);}
- recentColors=[data.color,...recentColors.filter(c=>c!==data.color)].slice(0,4);save();
- const returnToDay=$('#taskModal').dataset.returnModal==='dayModal';closeModalStep('taskModal',false);renderProject();if(returnToDay)document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();
+ $('#taskForm').onsubmit=async event=>{
+  event.preventDefault();
+  if(taskFormSaving)return;
+
+  const form=event.currentTarget;
+  const formData=new FormData(form);
+  const formElements=form.elements;
+  const isEditing=Boolean(editingTask);
+  const isManager=isEditing&&isTaskManager(editingTask);
+  const color=normalizeTaskColor(formElements.namedItem('color')?.value);
+  if(!color){showNotice('กรุณาเลือกสีงานที่ถูกต้อง');return;}
+  if(isEditing&&!canSeeTask(editingTask)){showNotice('คุณไม่มีสิทธิ์แก้ไขงานนี้');return;}
+
+  const reminderSettings=readTaskReminderSettings(isManager);
+  if(!validClock(reminderSettings.time)){showNotice('กรุณากรอกเวลาแบบ 24 ชั่วโมง เช่น 09:30 หรือ 18:45');return;}
+
+  const setSaving=isSaving=>{
+   taskFormSaving=isSaving;
+   const button=$('#saveTaskBtn');
+   if(button)button.disabled=isSaving;
+   form.setAttribute('aria-busy',String(isSaving));
+  };
+
+  // สมาชิกที่ไม่ใช่ผู้จัดการแก้ไขได้เฉพาะสีและการตั้งค่าส่วนตัว
+  if(isEditing&&!isManager){
+   const reminderChanged=!sameTaskReminderSettings(initialTaskReminderSettings,reminderSettings);
+   const nextPreferences={...myTaskPrefs(editingTask),color};
+   if(reminderChanged)Object.assign(nextPreferences,reminderSettings);
+   setSaving(true);
+   try{
+    // สีเป็นค่าของผู้ใช้ จึงไม่ควรต้องรอ API แจ้งเตือนเมื่อเปลี่ยนสีอย่างเดียว
+    if(reminderChanged)await persistTaskNotificationPreference(editingTask,nextPreferences);
+    commitTaskPreferences(editingTask.id,nextPreferences);
+    save();
+    const returnToDay=$('#taskModal').dataset.returnModal==='dayModal';
+    closeModalStep('taskModal',false);
+    renderProject();
+    if(returnToDay)document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();
+    showNotice('บันทึกสีและเวลาแจ้งเตือนส่วนตัวแล้ว');
+   }catch(error){
+    showNotice('บันทึกการตั้งค่าส่วนตัวไม่สำเร็จ: '+error.message);
+   }finally{
+    setSaving(false);
+   }
+   return;
+  }
+
+  const taskDate=parseDisplayDate(formData.get('date'));
+  const taskDeadline=parseDisplayDate(formData.get('deadline'));
+  if(!taskDate||!taskDeadline){showNotice('กรุณากรอกวันที่เป็น วว/ดด/ปป เช่น 27/12/26');return;}
+  if(taskDeadline<taskDate){showNotice('วันที่ต้องส่งไม่ควรก่อนวันที่เริ่ม');return;}
+
+  const assignees=$$('input[name="assignees"]:checked',form).map(input=>input.value);
+  const data={
+   title:String(formData.get('title')||'').trim(),
+   desc:String(formData.get('desc')||''),
+   date:taskDate,
+   deadline:taskDeadline,
+   taskManager:'',
+   taskManagers:[],
+   assignees,
+   workers:assignees.slice(),
+   reminder:String(formData.get('reminder')||'none'),
+   color,
+   projectId:id
+  };
+  if(!data.title){showNotice('กรุณากรอกชื่องาน');return;}
+
+  const previousTask=isEditing?JSON.parse(JSON.stringify(editingTask)):null;
+  const previousPreferences=isEditing?{...myTaskPrefs(editingTask)}:{};
+  if(isEditing){
+   Object.assign(editingTask,data);
+  }else{
+   tasks.push({id:Date.now(),...data,status:'todo',progress:0,progressByUser:Object.fromEntries(assignees.map(assignee=>[assignee,0]))});
+  }
+  const savedTask=editingTask||tasks[tasks.length-1];
+  const nextPreferences={
+   ...previousPreferences,
+   time:reminderSettings.time,
+   ...(isEditing?{days:reminderSettings.days,muted:reminderSettings.muted}:{muted:Boolean($('#taskCreateMuteNotifications')?.checked)})
+  };
+  const reminderChanged=!isEditing||!sameTaskReminderSettings(initialTaskReminderSettings,reminderSettings);
+
+  setSaving(true);
+  try{
+   await persistTaskToSupabase(savedTask,project);
+  }catch(error){
+   if(previousTask)Object.assign(editingTask,previousTask);
+   else tasks=tasks.filter(task=>task!==savedTask);
+   save();
+   showNotice('บันทึกงานไม่สำเร็จ: '+error.message);
+   setSaving(false);
+   return;
+  }
+
+  // บันทึกข้อมูลการแจ้งเตือนแยกจากข้อมูลงาน เพื่อไม่ให้ API ส่วนนี้ขัดขวางการบันทึกสี/รายละเอียดงาน
+  commitTaskPreferences(savedTask.id,nextPreferences);
+  if(reminderChanged){
+   try{
+    await persistTaskNotificationPreference(savedTask,nextPreferences);
+   }catch(error){
+    showNotice('บันทึกงานแล้ว แต่ซิงก์การตั้งค่าแจ้งเตือนไม่สำเร็จ: '+error.message);
+   }
+  }
+  recentColors=[color,...recentColors.filter(item=>item!==color)].slice(0,4);
+  save();
+  const returnToDay=$('#taskModal').dataset.returnModal==='dayModal';
+  closeModalStep('taskModal',false);
+  renderProject();
+  if(returnToDay)document.querySelector('.day[data-date="'+selectedDay+'"]')?.click();
+  setSaving(false);
  };
  $('#deleteTask').onclick=()=>{if(editingTask&&canEditTask(editingTask))askConfirm('ต้องการลบงานนี้ใช่ไหม?',async()=>{
   try{if(editingTask.supabaseId){const {error}=await taskspaceSupabase.from('tasks').update({deleted_at:new Date().toISOString()}).eq('id',editingTask.supabaseId);if(error)throw error;}
