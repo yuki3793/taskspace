@@ -642,3 +642,40 @@ button.mini-icon.danger-text{width:32px;height:32px;min-height:32px;padding:0;di
 .notification-item.read .notification-dot{background:#aab3c0}
 .notification-read-action{font-weight:600}
 @media(max-width:650px){.notification-item-actions{width:100%;justify-content:flex-start;margin-left:21px}}
+
+/* Individual task progress, with one compact row per assigned editor. */
+.task-member-progress-list{
+  display:grid;
+  gap:10px;
+  margin:14px 0;
+  padding:12px;
+  border:1px solid var(--line);
+  border-radius:10px;
+  background:var(--surface-soft,var(--surface));
+}
+.task-member-progress{
+  display:grid;
+  gap:5px;
+  min-width:0;
+}
+.task-member-progress-heading{
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+  font-size:12px;
+  line-height:1.4;
+}
+.task-member-progress-heading span{
+  min-width:0;
+  overflow-wrap:anywhere;
+  color:var(--text);
+}
+.task-member-progress-heading strong{
+  flex:none;
+  font-variant-numeric:tabular-nums;
+}
+.task-member-progress .progress-track{
+  height:5px;
+  margin:0;
+}
